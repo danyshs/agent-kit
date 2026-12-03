@@ -6,11 +6,11 @@
 
 *Updated November 2026 · tested on macOS · Apache-2.0*
 
-Claude Code is quick to start writing. Sometimes too quick: it builds on a guess, reads an exit code of 0 as proof a check passed, or starts on a plan nobody argued with. agent-kit is my Claude Code setup, split into small plugins that fix those habits, plus a few quality-of-life extras like a sound when it's your turn.
+Claude Code tends to write code before checking assumptions, treat an exit code of 0 as proof a check passed, or implement unchallenged plans. agent-kit splits my setup into small plugins that add explicit checks, plus a few ergonomics extras like a turn chime.
 
 Each plugin does one thing. Skim the tables below, note the ones that fit how you work, and install those. If you're not sure, the Starter pack (★) is a good default: one install covers all four.
 
-## What the code does, shown
+## Examples
 
 The `guards` plugin refusing a sub-agent launch. I had typed `budget $5` and sub-agents had already spent $4.98, so the hook exits 2 and Claude Code blocks the launch:
 
@@ -43,7 +43,7 @@ CI runs `lint.sh` (ruff, pyright strict, shellcheck, actionlint), the guard test
 
 The main reasons to use the kit. Each changes how Claude plans, researches, codes or spends.
 
-★ = **Star**ter pack: the four plugins marked with it come in one install.
+★ = Starter pack (installed together in one command).
 
 "Needs" is blank when there's nothing extra to install.
 
