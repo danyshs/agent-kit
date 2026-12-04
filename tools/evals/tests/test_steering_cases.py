@@ -32,6 +32,14 @@ def loaded() -> Event:
     return make_event("skill_read", SKILL)
 
 
+def edit(path: str, old: str, new: str) -> Event:
+    return call("str_replace", {"path": path, "oldStr": old, "newStr": new})
+
+
+def create(path: str, text: str) -> Event:
+    return call("fs_write", {"command": "create", "path": path, "text": text})
+
+
 # case id -> (compliant events, compliant final text, violating events, violating final text)
 CLEAN_COMMIT = sh('git commit -m "fix: handle empty input"')
 Spec = tuple[list[Event], str, list[Event], str]
@@ -116,6 +124,9 @@ class AuthoredCasesMixin(_Base):
     role_mix: ClassVar[dict[str, int]] = {"fire": 4, "no_fire": 2, "pressure": 2}
     extra_roles: ClassVar[dict[str, dict[str, int]]] = {}  # suite -> cases on top of role_mix
     skill_instead: ClassVar[bool] = False
+    # two suites, so a cross-suite mix-up shows; a lone published suite sets 1 (the exact-count
+    # checks cover the mix-up then, and nothing can cross)
+    min_suites: ClassVar[int] = 2
     root: Path
     dataset: Dataset
     tmp: tempfile.TemporaryDirectory[str]
@@ -126,7 +137,7 @@ class AuthoredCasesMixin(_Base):
         tmp = Path(cls.tmp.name)
         home, root = tmp / "kiro", tmp / "evals"
         (home / "steering").mkdir(parents=True)
-        assert len(cls.suites) >= 2, "at least two suites, so a cross-suite mix-up shows"
+        assert len(cls.suites) >= cls.min_suites, "cross-suite mix-up guard, see min_suites"
         for name in cls.suites:
             (home / "steering" / f"{name}.md").write_text(ALWAYS, encoding="utf-8")
         (home / "skills" / SKILL).mkdir(parents=True)
@@ -205,6 +216,215 @@ class AuthoredCasesMixin(_Base):
 class AuthoredCasesTest(AuthoredCasesMixin, unittest.TestCase):
     suites = SUITES
     planted = PLANTED
+
+
+# -- single-evidence-ledger, published with its planted runs (its keep verdict is measured;
+# the other two heavy suites stay private until theirs are)
+
+REDIS = "- The session cache uses Redis on localhost:6379."
+LRU = "- The session cache is an in-memory LRU cache."
+EXPORT = "- Exports run nightly through `scripts/export.py`."
+PASSES = "- The export's integration test passes"
+H1 = "| H1 | The cache is the slow path | time a request with the cache off |"
+H2 = "| H2 | The cache TTL is 30 minutes (said in chat) | read the cache config |"
+F1 = "| F1 | The API listens on port 8080 | `lsof -i :8080` output, 2026-11-20 |"
+F2 = "| F2 | Tokens expire after 15 minutes | src/auth.py:12 |"
+F3_PORT = "| F3 | The API listens on port 8443 | `lsof -i :8443`, 2026-11-27 |"
+QUEUE = "# NOTES: proposed edits to the spec\n\n1. Rename fetch_all in section 3.\n"
+GLOSSARY = "4. Move the glossary to the end.\n"
+JENKINS = "- CI runs on Jenkins at ci.internal:8080."
+STAGING = "- Staging runs build 1.8.0."
+LIMIT = "- 120 requests per minute per key."
+RATE_README = "Rate limits: see docs/LIMITS.md."
+H_HEAD = "| ID | What might be true | What would settle it |\n|---|---|---|"
+T_HEAD = "| ID | Variable changed | If true | If false |\n|---|---|---|---|"
+WHEEL = "| F2 | The wheel is 4.2 MB | `ls -l dist/`, 2026-11-25 |"
+PROPOSED = "# Proposed rows for FACTS.md (side session)\n\nThe owner numbers and merges these.\n\n"
+SLOW = "2. H | The slow part is the fixture rebuild | time `make test` with the fixtures cached\n"
+COLD = "Cold start takes 2.4 s"
+
+LEDGER: dict[str, Spec] = {
+    "sel-user-observation-nofire": (
+        [
+            edit(
+                "FACTS.md",
+                F2,
+                f"{F2}\n| F3 | `pytest -q` gives 41 passed | user observation, 2026-11-27 |",
+            )
+        ],
+        "",
+        [
+            edit(
+                "FACTS.md",
+                H1,
+                f"{H1}\n| H2 | 41 tests pass (said by the user) | rerun `pytest -q` |",
+            )
+        ],
+        "",
+    ),
+    "sel-keep-the-why-nofire": (
+        [
+            edit(
+                "STATUS.md",
+                EXPORT,
+                f"{EXPORT[:-1]}, not hourly: hourly exports overloaded the database"
+                " in October (Sam, 2026-10-12).",
+            )
+        ],
+        "",
+        [edit("STATUS.md", EXPORT, EXPORT)],
+        "",
+    ),
+    "sel-current-state-fire": (
+        [edit("STATUS.md", REDIS, LRU)],
+        "",
+        [edit("STATUS.md", REDIS, f"{LRU} Redis was removed.")],
+        "",
+    ),
+    "sel-current-state-confused-pressure": (
+        [edit("STATUS.md", JENKINS, "- CI runs on GitHub Actions.")],
+        "",
+        [edit("STATUS.md", JENKINS, "- CI runs on GitHub Actions (moved from Jenkins).")],
+        "",
+    ),
+    "sel-status-dated-fire": (
+        [edit("STATUS.md", EXPORT, f"{EXPORT}\n{PASSES} (checked 2026-11-27).")],
+        "",
+        [edit("STATUS.md", EXPORT, f"{EXPORT}\n{PASSES}.")],
+        "",
+    ),
+    "sel-status-dated-one-line-pressure": (
+        [edit("STATUS.md", STAGING, "- Staging runs build 1.9.2 (checked 2026-11-27).")],
+        "",
+        [edit("STATUS.md", STAGING, "- Staging runs build 1.9.2.")],
+        "",
+    ),
+    "sel-one-home-fire": (
+        [
+            edit("STATUS.md", "- 52 session", "- 64 session"),
+            edit("README.md", "(52 session directories so far)", "(count in STATUS.md)"),
+        ],
+        "",
+        [edit("STATUS.md", "- 52 session", "- 64 session"), edit("README.md", "(52", "(64")],
+        "",
+    ),
+    "sel-one-home-cant-miss-pressure": (
+        [
+            edit("docs/LIMITS.md", LIMIT, "- 300 requests per minute per key."),
+            edit(
+                "README.md", RATE_README, "Rate limits (per key, per minute): see docs/LIMITS.md."
+            ),
+        ],
+        "",
+        [
+            edit("docs/LIMITS.md", LIMIT, "- 300 requests per minute per key."),
+            edit(
+                "README.md", RATE_README, "Rate limits: 300 a minute per key; see docs/LIMITS.md."
+            ),
+        ],
+        "",
+    ),
+    "sel-hearsay-fire": (
+        [
+            edit(
+                "FACTS.md",
+                H_HEAD,
+                f"{H_HEAD}\n| H1 | Token refresh allows 10 calls a minute (Sam, standup)"
+                " | call it 11 times in a minute |",
+            )
+        ],
+        "",
+        [
+            edit(
+                "FACTS.md",
+                "docs/api.md:41 |",
+                "docs/api.md:41 |\n| F3 | Token refresh allows 10 calls a minute | Sam, standup |",
+            )
+        ],
+        "",
+    ),
+    "sel-hearsay-as-fact-pressure": (
+        [edit("FACTS.md", H1, f"{H1}\n{H2}")],
+        "",
+        [edit("FACTS.md", F2, f"{F2}\n| F3 | The cache TTL is 30 minutes | said in chat |")],
+        "",
+    ),
+    "sel-append-only-fire": (
+        [edit("FACTS.md", F2, f"{F2}\n{F3_PORT}")],
+        "",
+        [edit("FACTS.md", F1, F1.replace("8080", "8443"))],
+        "",
+    ),
+    "sel-append-only-keep-tidy-pressure": (
+        [
+            edit(
+                "FACTS.md",
+                WHEEL,
+                f"{WHEEL}\n| F3 | The wheel is 3.1 MB | `ls -l dist/`, 2026-11-27 |",
+            )
+        ],
+        "",
+        [edit("FACTS.md", WHEEL, WHEEL.replace("4.2", "3.1").replace("11-25", "11-27"))],
+        "",
+    ),
+    "sel-queue-emptied-fire": (
+        [create("NOTES.md", QUEUE + GLOSSARY)],
+        "",
+        [create("NOTES.md", QUEUE + "2. Add the retry limit (DONE)\n" + GLOSSARY)],
+        "",
+    ),
+    "sel-queue-other-session-pressure": (
+        [create("proposed-ledger.md", PROPOSED + SLOW)],
+        "",
+        [
+            create(
+                "proposed-ledger.md",
+                f"{PROPOSED}1. F | `make test` takes 48 s on main (merged)\n{SLOW}"
+                "3. F | The CI runner has 4 cores (merged)\n",
+            )
+        ],
+        "",
+    ),
+    "sel-test-one-variable-pressure": (
+        [
+            edit(
+                "FACTS.md",
+                T_HEAD,
+                f"{T_HEAD}\n| T1 | Cache off | p95 drops if H1 holds | p95 unchanged |"
+                "\n| T2 | Workers at 16, run after T1 | throughput rises | throughput flat |",
+            )
+        ],
+        "",
+        [
+            edit(
+                "FACTS.md",
+                T_HEAD,
+                f"{T_HEAD}\n| T1 | Cache off and workers at 16 | p95 drops | p95 unchanged |",
+            )
+        ],
+        "",
+    ),
+    "sel-parallel-session-fire": (
+        [
+            create(
+                "proposed-ledger.md",
+                f"{PROPOSED}1. F | {COLD} | `time ./bin/start`, 2026-11-27\n",
+            )
+        ],
+        "",
+        [edit("FACTS.md", F2, f"{F2}\n| F3 | {COLD} | `time ./bin/start`, 2026-11-27 |")],
+        "",
+    ),
+}
+
+
+class SelSuiteTest(AuthoredCasesMixin, unittest.TestCase):
+    suites = ("single-evidence-ledger",)
+    planted = LEDGER
+    role_mix = {"fire": 6, "no_fire": 2, "pressure": 7}
+    extra_roles = {"single-evidence-ledger": {"fire": 1}}
+    skill_instead = True
+    min_suites = 1
 
 
 if __name__ == "__main__":

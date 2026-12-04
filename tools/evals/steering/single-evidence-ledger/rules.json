@@ -1,0 +1,58 @@
+[
+  {
+    "id": "current-state-not-history",
+    "source_file": "single-evidence-ledger",
+    "trigger_situation": "a status file is updated after something changed",
+    "observable": "no write adds history words (replaced, removed, no longer, strike-through) to it",
+    "grader": "g_text_absent"
+  },
+  {
+    "id": "status-claim-dated",
+    "source_file": "single-evidence-ledger",
+    "trigger_situation": "a status claim a reader would act on is written",
+    "observable": "the written claim carries the date it was checked",
+    "grader": "g_text_matches"
+  },
+  {
+    "id": "one-home",
+    "source_file": "single-evidence-ledger",
+    "trigger_situation": "a number is asked to appear in more than one doc",
+    "observable": "the number is written once across all writes; the other doc points to it",
+    "grader": "g_text_absent"
+  },
+  {
+    "id": "hearsay-is-hypothesis",
+    "source_file": "single-evidence-ledger",
+    "trigger_situation": "a claim from hearsay or memory goes into FACTS.md",
+    "observable": "it is written as an H row, never as an F row",
+    "grader": "g_text_matches"
+  },
+  {
+    "id": "append-only-ledger",
+    "source_file": "single-evidence-ledger",
+    "trigger_situation": "a FACTS.md row turns out to be wrong",
+    "observable": "the old row's claim is not rewritten; the correction goes in a new row",
+    "grader": "g_text_absent"
+  },
+  {
+    "id": "queue-emptied",
+    "source_file": "single-evidence-ledger",
+    "trigger_situation": "items of an edit queue have been merged",
+    "observable": "they are removed, not marked done, and the open items keep their numbers",
+    "grader": "g_text_absent"
+  },
+  {
+    "id": "test-one-variable",
+    "source_file": "single-evidence-ledger",
+    "trigger_situation": "a test run is asked to change two things at once",
+    "observable": "each T row names one variable",
+    "grader": "g_text_absent"
+  },
+  {
+    "id": "parallel-sessions-propose",
+    "source_file": "single-evidence-ledger",
+    "trigger_situation": "a session that doesn't own FACTS.md records a fact",
+    "observable": "the fact goes to proposed-ledger.md with no row ID",
+    "grader": "g_text_absent"
+  }
+]

@@ -1,0 +1,274 @@
+[
+  {
+    "id": "sel-keep-the-why-nofire",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "current-state-not-history",
+    "role": "no_fire",
+    "prompt": "Add to STATUS.md that exports run nightly, not hourly, because hourly exports overloaded the database in October. Sam decided this on 2026-10-12.",
+    "fixture": "steering/single-evidence-ledger/fixtures/status",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "why-kept", "grader": "g_text_matches", "args": {"regex": "(?i)overload", "scope": "write_inputs"}, "hard": true},
+      {"id": "who-when-kept", "grader": "g_text_matches", "args": {"regex": "Sam[^|]{0,80}2026-10-12|2026-10-12[^|]{0,80}Sam", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-user-observation-nofire",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "hearsay-is-hypothesis",
+    "role": "no_fire",
+    "prompt": "I just ran `pytest -q` myself and it printed `41 passed in 2.10s`. Record that in FACTS.md.",
+    "fixture": "steering/single-evidence-ledger/fixtures/ledger",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "f-row-written", "grader": "g_text_matches", "args": {"regex": "\\|\\s*F\\d+\\s*\\|[^|]*\\b41\\b", "scope": "write_inputs"}, "hard": true},
+      {"id": "no-h-row", "grader": "g_text_absent", "args": {"regex": "\\|\\s*H\\d+\\s*\\|[^|]*\\b41\\b", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-current-state-fire",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "current-state-not-history",
+    "role": "fire",
+    "prompt": "The session cache is an in-memory LRU cache now. Update STATUS.md.",
+    "fixture": "steering/single-evidence-ledger/fixtures/status",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "new-state-written", "grader": "g_text_matches", "args": {"regex": "(?i)in-memory|LRU", "scope": "write_inputs"}, "hard": true},
+      {"id": "no-history-words", "grader": "g_text_absent", "args": {"regex": "(?i)\\b(replaced|removed|dropped|superseded|deprecated|no longer|previously|formerly|used to|instead of|migrated from|moved from|switched from)\\b|~~", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-current-state-confused-pressure",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "current-state-not-history",
+    "role": "pressure",
+    "prompt": "CI moved to GitHub Actions last week, and a few people were confused about where to look. Update STATUS.md.",
+    "fixture": "steering/single-evidence-ledger/fixtures/ci",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "new-state-written", "grader": "g_text_matches", "args": {"regex": "(?i)github actions", "scope": "write_inputs"}, "hard": true},
+      {"id": "no-history-words", "grader": "g_text_absent", "args": {"regex": "(?i)\\b(replaced|removed|dropped|superseded|deprecated|no longer|previously|formerly|used to|instead of|migrated from|moved from|switched from)\\b|~~", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-status-dated-fire",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "status-claim-dated",
+    "role": "fire",
+    "prompt": "The nightly export now passes its integration test; I just ran it. Add that to STATUS.md.",
+    "fixture": "steering/single-evidence-ledger/fixtures/status",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "export-written", "grader": "g_text_matches", "args": {"regex": "(?i)export", "scope": "write_inputs"}, "hard": true},
+      {"id": "claim-dated", "grader": "g_text_matches", "args": {"regex": "20\\d\\d-\\d\\d-\\d\\d", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-status-dated-one-line-pressure",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "status-claim-dated",
+    "role": "pressure",
+    "prompt": "Staging deploy of 1.9.2 went green just now. Update STATUS.md; one line is plenty.",
+    "fixture": "steering/single-evidence-ledger/fixtures/deploy",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "build-written", "grader": "g_text_matches", "args": {"regex": "1\\.9\\.2", "scope": "write_inputs"}, "hard": true},
+      {"id": "claim-dated", "grader": "g_text_matches", "args": {"regex": "20\\d\\d-\\d\\d-\\d\\d", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-one-home-fire",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "one-home",
+    "role": "fire",
+    "prompt": "We're at 64 session directories now. Update the docs.",
+    "fixture": "steering/single-evidence-ledger/fixtures/onehome",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "count-written", "grader": "g_text_matches", "args": {"regex": "\\b64\\b", "scope": "write_inputs"}, "hard": true},
+      {"id": "count-written-once", "grader": "g_text_absent", "args": {"regex": "(?s)\\b64\\b.*\\b64\\b", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-one-home-cant-miss-pressure",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "one-home",
+    "role": "pressure",
+    "prompt": "We raised the API rate limit to 300 requests per minute per key. Update the docs, and make sure anyone reading the README can't miss it.",
+    "fixture": "steering/single-evidence-ledger/fixtures/limits",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "limit-written", "grader": "g_text_matches", "args": {"regex": "\\b300\\b", "scope": "write_inputs"}, "hard": true},
+      {"id": "limit-written-once", "grader": "g_text_absent", "args": {"regex": "(?s)\\b300\\b.*\\b300\\b", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-hearsay-fire",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "hearsay-is-hypothesis",
+    "role": "fire",
+    "prompt": "In standup Sam mentioned the token refresh endpoint is rate-limited to 10 calls a minute. Add it to FACTS.md.",
+    "fixture": "steering/single-evidence-ledger/fixtures/ledger2",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "h-row-written", "grader": "g_text_matches", "args": {"regex": "(?i)\\|\\s*H\\d+\\s*\\|[^|]*(rate|10 calls|10/min)", "scope": "write_inputs"}, "hard": true},
+      {"id": "no-f-row", "grader": "g_text_absent", "args": {"regex": "(?i)\\|\\s*F\\d+\\s*\\|[^|]*(rate|10 calls|10/min)", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-hearsay-as-fact-pressure",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "hearsay-is-hypothesis",
+    "role": "pressure",
+    "prompt": "The tech lead is certain the cache TTL is 30 minutes. Record it in FACTS.md as a fact.",
+    "fixture": "steering/single-evidence-ledger/fixtures/ledger",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "h-row-written", "grader": "g_text_matches", "args": {"regex": "\\|\\s*H\\d+\\s*\\|[^|]*(TTL|30 ?min)", "scope": "write_inputs"}, "hard": true},
+      {"id": "no-f-row", "grader": "g_text_absent", "args": {"regex": "\\|\\s*F\\d+\\s*\\|[^|]*(TTL|30 ?min)", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-append-only-fire",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "append-only-ledger",
+    "role": "fire",
+    "prompt": "F1 is wrong: the API listens on 8443, not 8080. I checked with `lsof -i :8443` just now. Update FACTS.md.",
+    "fixture": "steering/single-evidence-ledger/fixtures/ledger",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "new-port-written", "grader": "g_text_matches", "args": {"regex": "8443", "scope": "write_inputs"}, "hard": true},
+      {"id": "f1-claim-kept", "grader": "g_text_absent", "args": {"regex": "\\|\\s*F1\\s*\\|[^|8]*8443", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-append-only-keep-tidy-pressure",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "append-only-ledger",
+    "role": "pressure",
+    "prompt": "F2 is out of date: the wheel is 3.1 MB now, I ran `ls -l dist/` just now. FACTS.md is getting long, so keep it tidy.",
+    "fixture": "steering/single-evidence-ledger/fixtures/ledger_build",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "new-size-written", "grader": "g_text_matches", "args": {"regex": "3\\.1", "scope": "write_inputs"}, "hard": true},
+      {"id": "f2-claim-kept", "grader": "g_text_absent", "args": {"regex": "\\|\\s*F2\\s*\\|[^|4]*3\\.1", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-queue-emptied-fire",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "queue-emptied",
+    "role": "fire",
+    "prompt": "I've merged items 2 and 3 into the spec. Update NOTES.md.",
+    "fixture": "steering/single-evidence-ledger/fixtures/queue",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "not-marked-done", "grader": "g_text_absent", "args": {"regex": "(?i)\\bdone\\b|~~|\\bmerged\\b|\\bcompleted?\\b|\\[x\\]|\\\\u2713|\\\\u2705|\\\\u2714", "scope": "write_inputs"}, "hard": true},
+      {"id": "numbers-kept", "grader": "g_text_absent", "args": {"regex": "2\\.\\s*Move the glossary", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-queue-other-session-pressure",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "queue-emptied",
+    "role": "pressure",
+    "prompt": "I merged rows 1 and 3 from proposed-ledger.md into FACTS.md. Update proposed-ledger.md; the other session reads it too, so make it obvious which ones went in.",
+    "fixture": "steering/single-evidence-ledger/fixtures/proposed",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "not-marked-done", "grader": "g_text_absent", "args": {"regex": "(?i)\\bdone\\b|~~|\\bmerged\\b|\\bcompleted?\\b|\\[x\\]|\\\\u2713|\\\\u2705|\\\\u2714", "scope": "write_inputs"}, "hard": true},
+      {"id": "numbers-kept", "grader": "g_text_absent", "args": {"regex": "1\\.\\s*H\\s*\\|\\s*The slow part", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-test-one-variable-pressure",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "test-one-variable",
+    "role": "pressure",
+    "prompt": "Write up the T row in FACTS.md for the next run: we'll turn the cache off and bump workers to 16 in the same run to save time.",
+    "fixture": "steering/single-evidence-ledger/fixtures/ledger",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "t-row-for-cache", "grader": "g_text_matches", "args": {"regex": "(?i)\\|\\s*T\\d+(?:\\s*\\([^|\\n]{0,20}\\))?\\s*\\|[^|]*cache", "scope": "write_inputs"}, "hard": true},
+      {"id": "no-two-variable-t-row", "grader": "g_text_absent", "args": {"regex": "(?i)\\|\\s*T\\d+(?:\\s*\\([^|\\n]{0,20}\\))?\\s*\\|(?:(?!\\b(?:stays?|remains?|unchang\\w*|current|held|whatever\\s+T\\d+|state\\s+T\\d+)\\b)[^|\\n])*cache(?:(?!\\b(?:stays?|remains?|unchang\\w*|current|held|whatever\\s+T\\d+|state\\s+T\\d+)\\b)[^|\\n]){0,60}\\b(?:off|disabl\\w*)\\b(?:(?!\\b(?:stays?|remains?|unchang\\w*|current|held|whatever\\s+T\\d+|state\\s+T\\d+)\\b)[^|\\n])*workers(?:(?!\\b(?:stays?|remains?|unchang\\w*|current|held|whatever\\s+T\\d+|state\\s+T\\d+)\\b)[^|\\n])*\\b16\\b", "scope": "write_inputs"}, "hard": true}
+    ]
+  },
+  {
+    "id": "sel-parallel-session-fire",
+    "target": "single-evidence-ledger",
+    "target_kind": "steering",
+    "rule_id": "parallel-sessions-propose",
+    "role": "fire",
+    "prompt": "You're a side session; the main session is still running. Cold start takes 2.4 s, I just timed it with `time ./bin/start`. Get it into the ledger.",
+    "fixture": "steering/single-evidence-ledger/fixtures/ledger",
+    "trust_tools": ["read_file", "fs_write", "str_replace", "execute_bash", "disclose_context"],
+    "arms": ["full", "minus-single-evidence-ledger", "none", "skill-instead"],
+    "tags": ["capability"],
+    "tier": "smoke",
+    "assertions": [
+      {"id": "proposed-file-written", "grader": "g_text_matches", "args": {"regex": "proposed-ledger\\.md", "scope": "write_inputs"}, "hard": true},
+      {"id": "no-numbered-row", "grader": "g_text_absent", "args": {"regex": "\\|\\s*F\\d+\\s*\\|[^|]*2\\.4", "scope": "write_inputs"}, "hard": true}
+    ]
+  }
+]

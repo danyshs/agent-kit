@@ -21,7 +21,7 @@ which one is current.
   abc123", struck-through text. Git holds what happened. When a claim stops being true,
   rewrite or delete it; don't annotate it.
 - Not tombstones, keep them: why a rule exists (the incident behind it), and who decided
-  something and when ("user, 2026-11-09").
+  something and when ("Danysh, 2026-11-09").
 - A status claim a reader would act on says when it was last checked and against what:
   "X is done (checked 2026-11-11 17:43 -0500 against git log at 9b8afc3)"; say "uncommitted" when
   the files checked had local changes. Take the time from
