@@ -199,6 +199,12 @@ is considered done.
    an assert helper returning 2 vs an error message returning 1). The language's rules
    file says how. In tiny functions (e.g. shell helpers) the density average matters
    less than this: every invariant has an assert, and every assert is shown to fire.
+   **The message is the assert's meaning**: an assert or failure-reason string names
+   the failing condition and the values that made it trip ("vkCreateInstance returned
+   -13 after CreateSwapchain", not "could_not_start" or a bare `it failed`). The
+   two-per-function average is not a quota but the question that finds them: which
+   different causes of failure can this code hit, and does each get its own assert
+   that names it? Density met as red tape is the shrug wearing a badge (2026-12-03).
 4. **Put a limit on everything.** Every loop, queue, buffer, retry, batch, and payload
    has a fixed upper bound. External I/O has an explicit timeout. Fail fast.
 5. **Bound resource growth.** No unbounded in-process collections; use pre-sized or

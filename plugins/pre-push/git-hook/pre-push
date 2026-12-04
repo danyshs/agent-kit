@@ -39,7 +39,7 @@ if [ -n "$new_branches" ]; then
 	if [ "$REVIEW_DONE" != "1" ]; then
 		if [ -t 0 ] || [ -e /dev/tty ]; then
 			printf "          Type 'yes' to confirm review mode was run and all P0s cleared: " >&2
-			read -r reply </dev/tty || reply=""
+			{ read -r reply </dev/tty; } 2>/dev/null || reply=""  # no terminal: blocked, not hung
 			case "$reply" in
 				yes|y|Y|YES) : ;;
 				*) echo "pre-push: aborting — run tiger-style review mode first (or set REVIEW_DONE=1 / use --no-verify)." >&2; exit 1 ;;

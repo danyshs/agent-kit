@@ -38,7 +38,8 @@ RHINOS_MAX = 4  # same as the 4-launches-per-message rule
 CAP_USD_MIN = 0.50  # a headless sonnet start costs ~$0.18 before any work (measured)
 CAP_USD_MAX = 10.0
 FIELD_CHARS_MAX = 2000
-RUN_TIMEOUT_S = 1800  # wall clock per run, on top of the dollar cap
+RUN_TIMEOUT_S = 7200  # wall clock per run, on top of the dollar cap; SPUR turns run 4-8 min
+# each, so Claude-speed's 1800 s (about 6 turns here) timed out every rhino (2026-11-28)
 GIT_TIMEOUT_S = 30
 SHEET_BYTES_MAX = 256 * 1024
 NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
@@ -246,6 +247,10 @@ def check_budget(main_path: Path, models: list[str], total_usd: float) -> str:
     try:
         for model in models:
             guard.check_ceiling(model, guard.rates_for_launch(model, prices).rates, prices)
+        if guard.spur_session():
+            # flat SPUR subscription: same pause the session hook applies; ceiling above still
+            # ran, so the model rules are not bypassed
+            return f"budget paused (SPUR session); this launch caps at ${total_usd:.2f}"
         budget = guard.budget_line(main_path)
     except guard.Refusal as err:
         raise Refused(str(err)) from err
@@ -284,9 +289,12 @@ def claude_command(
     scaffolding: Scaffolding = NO_SCAFFOLDING,
 ) -> list[str]:
     sources = ",".join(scaffolding.setting_sources)  # "" loads nothing: the cheap default
+    # the prompt goes right after -p: --mcp-config eats trailing values up to the next
+    # flag, so with a trailing prompt it swallowed the whole Owl brief (2026-11-28)
     command = [
         os.environ.get("ROM_CLAUDE_BIN", "claude"),
         "-p",
+        prompt,
         "--model",
         model,
         "--max-budget-usd",
@@ -309,7 +317,7 @@ def claude_command(
         command += ["--append-system-prompt", scaffolding.rules_text]
     if worktree is not None:
         command += ["-w", worktree]
-    return command + [prompt]
+    return command
 
 
 def push_fenced_env() -> dict[str, str]:
