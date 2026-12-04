@@ -81,7 +81,7 @@ def plan_home(
     shipped holds the Kit's own skills (the --shipped rerun): they ride in every
     arm but none, as installing the kit ships them alongside its rules. Under shipped,
     minus removes the whole plugin (the always-on rule and its same-named skill
-    together) and skill-instead removes only the rule, keeping the kit's real skill —
+    together) and skill-instead removes only the rule, keeping the kit's real skill;
     the old arms' semantics, where the rule's text is written as a skill, only apply
     without shipped, where no real skill exists to keep."""
     assert target.kind in ("skill", "steering", "tool_group"), "target kind is known"

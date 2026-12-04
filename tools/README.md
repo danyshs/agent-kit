@@ -64,7 +64,7 @@ flowchart LR
     T3 -. "planned: a recurring correction<br/>becomes an eval case" .-> E2
 ```
 
-**Results so far, in one line:** no rule has yet been shown to help or hurt. The suites are too small to say, and the static check shows my always-on rules are over their own context budget.
+**Results so far, in one line:** one rule keeps. Removing `single-evidence-ledger` breaks 8 of the cases it changes (p=0.008; the skill text does most of that work, see the row below). Every other rule is unproven, and the static check shows my always-on rules are over their own context budget.
 
 ### How the evals work: does a rule change what the agent does?
 
@@ -83,7 +83,7 @@ A rule earns its place only if the agent behaves differently with it.
 
 **Value tests** ask whether tiger-style makes code better. The agent writes small Python and fish programs; hidden tests it never sees run on the output in a sandbox with no network. It also reviews code with planted bugs, scored on bugs found and false alarms on clean code. Hypotheses and analysis were written down before the first run, so the bar couldn't move after the results.
 
-**What it has found** (November 2026, cheapest model, one run per case; the first three rows are Kiro runs, the last is Claude Code):
+**What it has found** (November 2026, cheapest model; the first three rows are Kiro runs, the rest are Claude Code):
 
 | Rule | Cases | Result |
 |---|---|---|
@@ -91,8 +91,9 @@ A rule earns its place only if the agent behaves differently with it.
 | tiger-style-on-branches rule | 8 | 5 cases broken even with all rules on, so only 3 counted. Watch. |
 | tiger-style, value pilot | 4 cases, 24 runs | No difference: every arm passed every hidden test. On review, the one hint was an unbounded fish loop found in 2 of 4 tiger-style runs and 0 of 2 without. A count, not a result. |
 | tiger-style skill, Claude Code (claude-haiku-5-5, CLI 2.1.326, skill at agent-kit c1f8565, 2026-11-20) | 58 cases, 68 runs, $0.30 | Loaded for 11 of 14 prompts with a trigger phrase, 0 of 8 that only named the topic, 0 of 24 that shouldn't load it. Review: 9 of 9 planted bugs of its kind found with the skill, 6 of 9 without, same 2 false alarms on clean code either way. Writing: too few clean runs to compare. 5 runs asked for a language skill their arm didn't include and were left out; the request most likely failed, so they probably weren't a leak. Watch. |
+| single-evidence-ledger, Claude Code (claude-haiku-5-5, 3 repeats, plus an opus spot check; kit at agent-kit 0d67fb5, 2026-12-03) | 16 cases, 4 arms | Keep: removal breaks 8 differing cases, p=0.008, none broken by the rule. The skill text alone carries the suite (helped 7, harmed 1 vs minus, p=0.031); the always-on pointer adds nothing measurable here, and the same rerun puts the pointer's separate contribution in the sub-agent rule (kept private, reads watch). Per-case tables, the grader fix and costs: [`evals/steering/single-evidence-ledger/report.md`](evals/steering/single-evidence-ledger/report.md). |
 
-The tiger-style suite in `tools/evals/skills/tiger-style` runs as shipped. The fish-shell and branch-review suites show how a rule suite is laid out; the rules they test stay private, so they don't run as shipped.
+The tiger-style suite in `tools/evals/skills/tiger-style` and the single-evidence-ledger suite in `tools/evals/steering/single-evidence-ledger` (with its rerun [report](evals/steering/single-evidence-ledger/report.md)) run as shipped. The fish-shell and branch-review suites show how a rule suite is laid out; the rules they test stay private, so they don't run as shipped.
 
 ### How trajectory works: what do my sessions actually look like?
 
