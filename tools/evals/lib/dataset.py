@@ -247,7 +247,7 @@ GRADER_ARGS: Final[dict[str, dict[str, ArgSpec]]] = {
 HUMAN_ARGS: Final[dict[str, ArgSpec]] = {"question": _arg("text")}
 
 
-# ---------------------------------------------------------------- json helpers
+# json helpers
 
 
 def _read_json(path: Path) -> tuple[object, str]:
@@ -316,7 +316,7 @@ def _is_inside(root: Path, candidate: Path) -> bool:
     return inside
 
 
-# ---------------------------------------------------------------- limits and world
+# limits and world
 
 
 def load_limits(path: Path) -> Limits:
@@ -490,7 +490,7 @@ def collect_targets(world: World) -> list[Target]:
     return targets
 
 
-# ---------------------------------------------------------------- assertion args
+# assertion args
 
 
 def _check_regex(value: object) -> str | None:
@@ -682,7 +682,7 @@ def _parse_assertions(raw: object, world: World, limits: Limits) -> tuple[Assert
     return tuple(parsed)
 
 
-# ---------------------------------------------------------------- arms and cases
+# arms and cases
 
 
 def parse_arm(text: str, world: World) -> Arm | str:
@@ -1093,7 +1093,7 @@ def _parse_rule(raw: object, suite_name: str, seen_ids: set[str], world: World) 
     return rule
 
 
-# ---------------------------------------------------------------- dataset
+# dataset
 
 
 def _uses_rule_skill(case: Case) -> bool:
@@ -1207,7 +1207,7 @@ def _load_suite(
     return list(cases), ({suite_dir.name: rules} if rules else {}), []
 
 
-# ---------------------------------------------------------------- coverage
+# coverage
 
 
 def _has_hard_code_assertion(case: Case) -> bool:
@@ -1257,7 +1257,7 @@ def classify_coverage(targets: list[Target], dataset: Dataset) -> list[CoverageR
     return rows
 
 
-# ---------------------------------------------------------------- static lint
+# static lint
 
 
 def lint_skill(skill_dir: Path, limits: Limits) -> list[LintFinding]:

@@ -111,7 +111,7 @@ def render_coverage(cov: Coverage) -> list[str]:
     return lines
 
 
-# ---------------------------------------------------------------- stage 3: report and cost
+# stage 3: report and cost
 
 
 def nearest_rank(values: list[float], percent: float) -> float | None:
@@ -138,7 +138,7 @@ def sum_known(values: list[float | None]) -> tuple[float, int]:
     return total, nulls
 
 
-# ---------------------------------------------------------------- render helpers (stage 3)
+# render helpers (stage 3)
 
 _CREDITS_COL: Final = "depth-0 credits as logged"
 _TOKENS_COL: Final = "tokens per depth-0 turn, each request counted once"

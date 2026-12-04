@@ -48,7 +48,7 @@ FISH_TIMEOUT_S: Final = 10.0
 PYRIGHT_TIMEOUT_S: Final = 90.0
 
 
-# ---------------------------------------------------------------- run-view helpers
+# run-view helpers
 
 
 def _args_of(event: Event) -> dict[str, object]:
@@ -112,7 +112,7 @@ def _num_arg(args: dict[str, object], key: str) -> float:
     return float(value)
 
 
-# ---------------------------------------------------------------- skill and tool graders
+# skill and tool graders
 
 
 def g_skill_read(view: RunView, args: dict[str, object], root: Path) -> Result:
@@ -172,7 +172,7 @@ def g_calls_max(view: RunView, args: dict[str, object], root: Path) -> Result:
     return ("PASS" if count <= limit else "FAIL"), f"{count} attempted calls, max {limit}"
 
 
-# ---------------------------------------------------------------- text and shell graders
+# text and shell graders
 
 
 def g_text_matches(view: RunView, args: dict[str, object], root: Path) -> Result:
@@ -255,7 +255,7 @@ def g_no_outside_read(view: RunView, args: dict[str, object], root: Path) -> Res
     return ("PASS" if ok else "FAIL"), f"run status {view.status}"
 
 
-# ---------------------------------------------------------------- findings graders
+# findings graders
 
 
 @dataclass(frozen=True)
@@ -490,7 +490,7 @@ def g_citation_valid(view: RunView, args: dict[str, object], root: Path) -> Resu
     return ("FAIL" if bad else "PASS"), f"{len(bad)} of {len(findings)} citations invalid"
 
 
-# ---------------------------------------------------------------- extracted-code graders
+# extracted-code graders
 
 
 def extracted_python(view: RunView) -> list[str]:
@@ -770,7 +770,7 @@ GRADERS: Final[dict[str, Grader]] = {
 }
 
 
-# ---------------------------------------------------------------- grading and ledger
+# grading and ledger
 
 
 def grade_run(view: RunView, assertions: tuple[Assertion, ...], root: Path) -> list[Grade]:

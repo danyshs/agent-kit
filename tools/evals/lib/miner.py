@@ -167,7 +167,7 @@ class _State:
     parse_errors: int = 0
 
 
-# ---------------------------------------------------------------- small typed helpers
+# small typed helpers
 
 
 def _dict(value: object) -> dict[str, object]:
@@ -238,7 +238,7 @@ def _call_rec(call_id: str, tool: str, exec_id: str, status: str, args: dict[str
     )
 
 
-# ---------------------------------------------------------------- normalizers
+# normalizers
 
 
 def _steering_name(doc: object) -> str:
@@ -341,7 +341,7 @@ def _recs_claude(event: dict[str, object]) -> list[_Rec] | str:
     return recs
 
 
-# ---------------------------------------------------------------- tally
+# tally
 
 
 def _apply_call(state: _State, rec: _Rec, known_skills: frozenset[str]) -> None:
@@ -399,7 +399,7 @@ def _apply(
             state.steering[_clean_name(raw, known_steering)] += 1
 
 
-# ---------------------------------------------------------------- reading
+# reading
 
 
 def read_events(
@@ -494,7 +494,7 @@ def mine_session(
     return _finish(state, ref)
 
 
-# ---------------------------------------------------------------- discovery
+# discovery
 
 
 def is_eval_traffic(cwds: Sequence[str], eval_roots: Sequence[Path]) -> bool:
@@ -643,7 +643,7 @@ def find_claude_sessions(projects_dir: Path, sessions_max: int) -> list[SessionR
     return refs
 
 
-# ---------------------------------------------------------------- merge
+# merge
 
 
 def _sum_into(target: Counter[str], source: dict[str, int]) -> None:
@@ -721,7 +721,7 @@ def merge(facts: Sequence[SessionFacts]) -> UsageTotals:
     return total
 
 
-# ---------------------------------------------------------------- report
+# report
 
 
 def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
@@ -948,7 +948,7 @@ _SKILLS_NOTE: Final = {
 }
 
 
-# ---------------------------------------------------------------- command
+# command
 
 
 def _parse_mine_args(argv: list[str]) -> dict[str, str] | str:

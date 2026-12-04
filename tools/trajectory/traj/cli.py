@@ -193,7 +193,7 @@ def default_stamp() -> str:
     return stamp
 
 
-# ---------------------------------------------------------------- build
+# build
 
 
 def _count_record(counts: Counter[str], rec: SessionRecord) -> None:
@@ -371,7 +371,7 @@ def run_build(options: dict[str, str]) -> tuple[list[str], int]:
     return lines, EXIT_BAD if problems else EXIT_OK
 
 
-# ---------------------------------------------------------------- report
+# report
 
 
 def _load_all_sessions(
@@ -499,7 +499,7 @@ def run_report(options: dict[str, str]) -> tuple[list[str], int]:
     return lines, EXIT_OK
 
 
-# ---------------------------------------------------------------- coverage
+# coverage
 
 
 def run_coverage(options: dict[str, str]) -> tuple[list[str], int]:
@@ -520,7 +520,7 @@ def run_coverage(options: dict[str, str]) -> tuple[list[str], int]:
     return lines, EXIT_OK
 
 
-# ---------------------------------------------------------------- corrections
+# corrections
 
 
 def run_corrections(options: dict[str, str]) -> tuple[list[str], int]:
@@ -550,7 +550,7 @@ def run_corrections(options: dict[str, str]) -> tuple[list[str], int]:
     return [counts_line(entries)], EXIT_OK
 
 
-# ---------------------------------------------------------------- main
+# main
 
 
 def main(argv: list[str]) -> int:

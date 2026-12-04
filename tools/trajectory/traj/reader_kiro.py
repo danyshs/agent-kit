@@ -62,7 +62,7 @@ TARGET_KEYS = ("path", "file_path", "targetFile")
 DAY_LENGTH = 10
 
 
-# ---------------------------------------------------------------- discovery
+# discovery
 
 
 def _list_bounded(directory: Path, cap: int) -> list[Path] | str:
@@ -221,7 +221,7 @@ def find_kiro_sessions(sessions_dir: Path, sessions_max: int) -> list[SessionRef
     return refs
 
 
-# ---------------------------------------------------------------- scanning one file
+# scanning one file
 
 
 @dataclass(frozen=True)
@@ -436,7 +436,7 @@ def _scan_event(scan: _Scan, event: dict[str, object], seen: set[str], main: boo
         _on_turn_event(scan, kind, payload, ms, main)
 
 
-# ---------------------------------------------------------------- assembling a session
+# assembling a session
 
 
 def _scan_file(

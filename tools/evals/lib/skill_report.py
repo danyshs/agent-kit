@@ -302,7 +302,7 @@ def activation_verdict(counts: dict[str, tuple[int, int]]) -> str:
     return "non-discriminating" if pos_loaded * neg_n <= neg_loaded * pos_n else "watch"
 
 
-# ---------------------------------------------------------------- render
+# render
 
 
 def _case_rows(runs: Sequence[SkillRun]) -> list[str]:

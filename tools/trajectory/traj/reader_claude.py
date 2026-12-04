@@ -64,7 +64,7 @@ DAY_LENGTH = 10
 START_KEY = "start"  # turn key of the implicit first turn, before any boundary
 
 
-# ---------------------------------------------------------------- discovery
+# discovery
 
 
 def _list_bounded(directory: Path, cap: int) -> list[Path] | str:
@@ -178,7 +178,7 @@ def find_claude_sessions(projects_dir: Path, sessions_max: int) -> list[SessionR
     return refs
 
 
-# ---------------------------------------------------------------- scanning one file
+# scanning one file
 
 
 @dataclass(frozen=True)
@@ -398,7 +398,7 @@ def _turn_has_calls(scan: _Scan, turn: int) -> bool:
     return any(c.turn == turn for c in scan.calls) or bool(scan.turns[turn].requests)
 
 
-# ---------------------------------------------------------------- assembling a session
+# assembling a session
 
 
 def _malformed_gate(scans: list[_Scan]) -> bool:

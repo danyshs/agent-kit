@@ -187,7 +187,7 @@ class RawResult:
     exit_code: int | None
 
 
-# ---------------------------------------------------------------- encode
+# encode
 
 
 def encode_session(data: SessionData) -> list[str]:
@@ -206,7 +206,7 @@ def _dump(kind: str, record: SessionRecord | TurnRecord | StepRecord) -> str:
     return json.dumps(body, sort_keys=True, separators=(",", ":"))
 
 
-# ---------------------------------------------------------------- decode
+# decode
 
 
 class _Bad(Exception):
@@ -420,7 +420,7 @@ def decode_session(lines: Sequence[str]) -> SessionData | str:
     return data if problem is None else problem
 
 
-# ---------------------------------------------------------------- invariants
+# invariants
 
 
 def _nonneg(label: str, value: int | float | None) -> str | None:

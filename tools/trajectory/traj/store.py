@@ -169,7 +169,7 @@ def count_without_raw(stored: Sequence[Path], refs: Sequence[SessionRef]) -> int
     return count
 
 
-# ---------------------------------------------------------------- build state: skips, coverage
+# build state: skips, coverage
 
 
 def _read_state(path: Path) -> str | None:
@@ -249,7 +249,7 @@ def load_coverage(state_dir: Path) -> Coverage | str:
     return cov if problem is None else f"{COVERAGE_NAME}: {problem}"
 
 
-# ---------------------------------------------------------------- backup
+# backup
 
 
 def backup_events(out_dir: Path, backup_dir: Path, sessions_max: int = SESSIONS_MAX) -> int | str:

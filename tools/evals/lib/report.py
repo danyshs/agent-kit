@@ -104,7 +104,7 @@ class FileReport:
     verdict: str
 
 
-# ---------------------------------------------------------------- limits
+# limits
 
 
 def _positive_int(raw: dict[str, object], key: str) -> int:
@@ -138,7 +138,7 @@ def load_report_limits(path: Path) -> ReportLimits:
     return limits
 
 
-# ---------------------------------------------------------------- scoring
+# scoring
 
 
 def pass_rate(passes: Sequence[bool]) -> Fraction:
@@ -202,7 +202,7 @@ def effect_sign(result: PairedResult | None, limits: ReportLimits) -> int:
     return 1 if result.mean_diff > 0 else -1
 
 
-# ---------------------------------------------------------------- ledger
+# ledger
 
 
 def _field(row: dict[str, object], key: str, kind: type) -> object | None:
@@ -324,7 +324,7 @@ def current_case_shas(root: Path, kind: str, name: str) -> dict[str, str] | str 
     return shas
 
 
-# ---------------------------------------------------------------- report
+# report
 
 
 def _by_arm(runs: Sequence[LedgerRun], arm: str) -> dict[str, list[bool]]:
@@ -558,7 +558,7 @@ def render_table(report: FileReport, limits: ReportLimits) -> list[str]:
     return lines
 
 
-# ---------------------------------------------------------------- cli glue
+# cli glue
 
 
 def parse_report_args(argv: list[str], default_home: Path) -> tuple[str, str, Path] | str:
@@ -613,7 +613,7 @@ def run_report(argv: list[str], root: Path, default_home: Path) -> tuple[list[st
     return lines, EXIT_OK
 
 
-# ---------------------------------------------------------------- spend guard
+# spend guard
 
 
 def total_credits(path: Path, model_id: str, lines_max: int) -> float | str:

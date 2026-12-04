@@ -247,7 +247,7 @@ def arm_text(arm: Arm) -> str:
     return text
 
 
-# ---------------------------------------------------------------- limits and planning
+# limits and planning
 
 
 def _obj(value: object) -> dict[str, object] | None:
@@ -457,7 +457,7 @@ def check_budget(
     return None
 
 
-# ---------------------------------------------------------------- stream parse
+# stream parse
 
 
 @dataclass
@@ -627,7 +627,7 @@ def parse_stream(stdout_text: str) -> Turn | str:
     return Turn(tuple(acc.events), final, session_id, acc.credits, acc.context_pct)
 
 
-# ---------------------------------------------------------------- claude stream parse
+# claude stream parse
 
 
 @dataclass
@@ -770,7 +770,7 @@ def parse_claude_stream(stdout_text: str) -> Turn | str:
     return Turn(tuple(events), text, session_id, cost, None, capped)
 
 
-# ---------------------------------------------------------------- session-log join
+# session-log join
 
 
 def read_session_log(home_dir: Path, session_id: str, bytes_max: int) -> dict[str, LogCall] | str:
@@ -888,7 +888,7 @@ def reindex(events: list[Event]) -> tuple[Event, ...]:
     return result
 
 
-# ---------------------------------------------------------------- contamination
+# contamination
 
 
 def _is_inside(real_dir: str, real_path: str) -> bool:
@@ -945,7 +945,7 @@ def contamination_note(
     return note
 
 
-# ---------------------------------------------------------------- invocation
+# invocation
 
 
 def _text(value: object) -> str:
@@ -1049,7 +1049,7 @@ def build_claude_argv(
     return argv
 
 
-# ---------------------------------------------------------------- run
+# run
 
 
 @dataclass
