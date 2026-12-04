@@ -48,7 +48,7 @@ check "pyright evals" "$(files 'tools/evals/*.py' | wc -l | tr -d ' ')" \
 # shell scripts have no extension or .sh; find them by their #! line
 sh=()
 while IFS= read -r f; do
-  head -n 1 "$f" | grep -Eq '^#!(/bin/sh|/usr/bin/env (ba)?sh)' && sh+=("$f")
+  grep -Eq '^#!(/bin/sh|/usr/bin/env (ba)?sh)' <<< "$(head -n 1 "$f")" && sh+=("$f")
 done < <(files)
 check shellcheck "${#sh[@]}" shellcheck -S style "${sh[@]}"
 
@@ -57,7 +57,7 @@ check shellcheck "${#sh[@]}" shellcheck -S style "${sh[@]}"
 sh_parse() {
   local f bad=0
   for f in "$@"; do
-    if head -n 1 "$f" | grep -q bash; then /bin/bash -n "$f" || bad=1; else /bin/sh -n "$f" || bad=1; fi
+    if grep -q bash <<< "$(head -n 1 "$f")"; then /bin/bash -n "$f" || bad=1; else /bin/sh -n "$f" || bad=1; fi
   done
   return "$bad"
 }
