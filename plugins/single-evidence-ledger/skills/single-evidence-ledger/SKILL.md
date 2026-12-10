@@ -1,6 +1,6 @@
 ---
 name: single-evidence-ledger
-description: The full rules for where facts live and how a claim becomes one: one home per fact, no notes about past state, dated status claims, and the FACTS.md ledger of facts, derivations, hypotheses and tests. Read before creating or editing FACTS.md, a handoff or a status doc.
+description: The full rules for where facts live and how a claim becomes one: one home per fact, no notes about past state, dated status claims, and the FACTS.md ledger of facts, policies, derivations, hypotheses and tests. Read before creating or editing FACTS.md, a handoff or a status doc.
 ---
 
 # Single evidence ledger, in full
@@ -44,10 +44,17 @@ or where acting on a wrong belief would cost a rebuild. Not for small, clear fix
 - One ledger file per project, `FACTS.md` at its root, never split. Its header has an
   `Owner:` line naming the session that numbers rows. Its rows are the facts' home under the rules
   above, so handoffs and specs cite row IDs.
-- Four tables, one letter each. Each row gets one ID (F1, D7, ...), never reused or renumbered.
+- Five tables, one letter each. Each row gets one ID (F1, D7, ...), never reused or renumbered.
   - **F, Fact (observed):** claim | evidence (file:line, a log line, command output). What the user
     saw is evidence too, marked "user observation". If the evidence file will be overwritten, save a
     copy and cite the copy. Memory or hearsay goes in an H row, not an F row.
+  - **P, Policy (external rule):** the rule, quoted in the target's own words | its source (a URL or
+    file, and the date it was read) | how its conditions map onto this case. Submission guides and
+    licence texts are conditional lists ("A OR B OR C IF X") and read like court rulings: a paraphrase
+    silently widens, narrows or invents conditions, so the quote carries the row, not a summary. A P
+    row is re-read after every reframing of the contribution, not just when it is first written down.
+    Incident: a contribution guide's "do this IF your patch relates to a bug report" was paraphrased
+    into "a bug must be filed first", and a whole handoff grew on the phantom requirement.
   - **D, Derivation:** conclusion | the F and D rows it rests on | the rule that connects them. A
     rule we supply ourselves is an assumption: give it a name (R-a, R-b, ...) and every
     conclusion that uses it carries it.
@@ -65,7 +72,8 @@ or where acting on a wrong belief would cost a rebuild. Not for small, clear fix
   reads it writes only F rows in FACTS.md (offsets, flags, sizes, behaviour, each with its source),
   never code. A fresh agent that hasn't seen it writes the code from the rows it's given, and flags
   any fact it can't act on without guessing. This applies to private code too: plagiarism is wrong whoever
-  sees it. Why: a probe was written in the same context that had just read the
+  sees it. This is also how binary-interface constants cross: as recorded rows a fresh writer reads,
+  never as a header the writer opened. Why: a probe was written in the same context that had just read the
   driver it learned from.
 - Rhinos (the rhino-owl plugin) are exempt: their code is thrown away with them, so they may
   read and run anything. Only the Owl's rows survive, and whoever builds from those rows must not

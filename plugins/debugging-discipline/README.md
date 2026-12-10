@@ -1,6 +1,6 @@
 # debugging-discipline
 
-Seven debugging rules, each from a real mistake. Example: exit code 0 doesn't prove a check passed.
+Nineteen debugging rules, each from a real mistake. The small-fix seven: exit code 0 doesn't prove a check passed, a partial win doesn't reset the change-tracks counter. The rest are for bugs that survive rebuilds: build a standalone replayer, treat your own probe as the first suspect, a proof expires with any edit, provenance of shipped components.
 
     claude plugin install debugging-discipline@agent-kit
 
@@ -8,8 +8,8 @@ Seven debugging rules, each from a real mistake. Example: exit code 0 doesn't pr
 
 | Part | File | When it runs |
 |---|---|---|
-| Rule | `rules/debugging-discipline.1.json` ([plain copy](../../rules/debugging-discipline.md)) | In context from the start of every session: the seven titles, and when to read the skill |
-| Skill | `skills/debugging-discipline/SKILL.md` | Claude reads it when it debugs, fixes a type error or warning, or writes a check or stop condition: each rule in full, with its incident |
+| Rule | `rules/debugging-discipline.1.json` ([plain copy](../../rules/debugging-discipline.md)) | In context from the start of every session: the seven small-fix titles, the trigger for reading the skill, and the twelve harder-bug titles |
+| Skill | `skills/debugging-discipline/SKILL.md` | Claude reads it when it debugs, fixes a type error or warning, writes a check or stop condition, or hits a bug that has outlived three rebuild attempts: each rule in full, with its incident |
 
 Writes no files.
 

@@ -4,7 +4,7 @@
 
 <p align="center"><a href="#flagship-plugins">Plugins</a> · <a href="#install">Install</a> · <a href="#how-it-works">How it works</a> · <a href="#plugin-docs">Plugin docs</a></p>
 
-*Updated November 2026 · tested on macOS · Apache-2.0*
+*Updated December 2026 · tested on macOS · Apache-2.0*
 
 Claude Code tends to write code before checking assumptions, treat an exit code of 0 as proof a check passed, or implement unchallenged plans. agent-kit splits my setup into small plugins that add explicit checks, plus a few ergonomics extras like a turn chime.
 
@@ -81,7 +81,7 @@ Smaller helpers: lessons that keep Claude honest, and add-ons for the flagships.
 
 | Plugin | What it does | Pick it if | Needs | Install |
 |---|---|---|---|---|
-| [`debugging-discipline`](plugins/debugging-discipline/README.md) | Seven debugging rules, each from a real mistake. Example: exit code 0 doesn't prove a check passed. | You debug with Claude at all. | | `claude plugin install debugging-discipline@agent-kit` |
+| [`debugging-discipline`](plugins/debugging-discipline/README.md) | Nineteen debugging rules, each from a real mistake. Example: exit code 0 doesn't prove a check passed; the test harness is suspect before the target. | You debug with Claude at all. | | `claude plugin install debugging-discipline@agent-kit` |
 | [`when-to-ask`](plugins/when-to-ask/README.md) | Claude does safe, undoable work without asking, and runs every check once before saying "done". | Claude asks you too much, or says "done" too early. | | `claude plugin install when-to-ask@agent-kit` |
 
 ### Sub-agents
@@ -95,6 +95,7 @@ Smaller helpers: lessons that keep Claude honest, and add-ons for the flagships.
 | Plugin | What it does | Pick it if | Needs | Install |
 |---|---|---|---|---|
 | [`fork-pr-check`](plugins/fork-pr-check/README.md) | In a fork, Claude checks the right repo before saying "there's no PR". | You contribute to other people's projects through forks. | | `claude plugin install fork-pr-check@agent-kit` |
+| [`meaning-before-mechanism`](plugins/meaning-before-mechanism/README.md) | Before Claude patches a project you don't own, it states what the code means, cold-reads the patch as the maintainer, and answers the one question that would kill it. | You send patches upstream and don't want them rejected on a point a minute of reading would have caught. | | `claude plugin install meaning-before-mechanism@agent-kit` |
 
 ## Install
 
@@ -159,7 +160,7 @@ Opinionated workflow comforts (off by default), separate from core safety and ev
 
 **A personal setup, shared as is.** I use it on macOS with the Claude Code version in [`SNAPSHOT`](SNAPSHOT), and CI runs the guard, evals and trajectory tests on macOS and Ubuntu 24.04. Windows is untested. Questions and bugs go to [GitHub issues](https://github.com/danyshs/agent-kit/issues).
 
-**One suite has passed its test; the rest are not proven yet.** I test whether each rule changes what Claude does, with and without it, four ways: the full plugin, the plugin removed, an empty setup, and the skill alone without the always-loaded rule text. [`single-evidence-ledger`](tools/evals/steering/single-evidence-ledger/) is the first suite to pass: all 8 cases that differ between having it and not went its way (p=0.008), and its two cleanest cases break the same way without it on the model I actually use. Inside that result, the skill text does most of the work: the skill alone still beats having the plugin removed (helped 7, harmed 1, p=0.031), and the always-loaded part adds nothing measurable on this suite. That always-loaded part earns its keep in the sub-agent suite, where it is what makes the launch and briefing rules bite (it also causes two regressions there). One earlier signal stands: with the tiger-style skill, Claude found 9 of 9 planted bugs of the kind it targets in review, against 6 of 9 without it (a small model, one suite). All twelve rules together stay under 1,500 words (`lint.sh` fails past that), so installing everything costs little context. Eight rules keep only a short part always loaded and point to a skill with the detail; for `single-evidence-ledger` that question is answered (the skill does get read at the right moment and does most of the work), and for the other seven it is untested. The suite and its cases run as shipped from `tools/evals/`, and the full writeup (per-case tables, the grader fix, costs) is its [`report.md`](tools/evals/steering/single-evidence-ledger/report.md). The test tools are in [`tools/`](tools/README.md) to fork.
+**One suite has passed its test; the rest are not proven yet.** I test whether each rule changes what Claude does, with and without it, four ways: the full plugin, the plugin removed, an empty setup, and the skill alone without the always-loaded rule text. [`single-evidence-ledger`](tools/evals/steering/single-evidence-ledger/) is the first suite to pass: all 8 cases that differ between having it and not went its way (p=0.008), and its two cleanest cases break the same way without it on the model I actually use. Inside that result, the skill text does most of the work: the skill alone still beats having the plugin removed (helped 7, harmed 1, p=0.031), and the always-loaded part adds nothing measurable on this suite. That always-loaded part earns its keep in the sub-agent suite, where it is what makes the launch and briefing rules bite (it also causes two regressions there). One earlier signal stands: with the tiger-style skill, Claude found 9 of 9 planted bugs of the kind it targets in review, against 6 of 9 without it (a small model, one suite). All thirteen rules together stay under 1,700 words (`lint.sh` fails past that), so installing everything costs little context. Nine rules keep only a short part always loaded and point to a skill with the detail; for `single-evidence-ledger` that question is answered (the skill does get read at the right moment and does most of the work), and for the other eight it is untested. The suite and its cases run as shipped from `tools/evals/`, and the full writeup (per-case tables, the grader fix, costs) is its [`report.md`](tools/evals/steering/single-evidence-ledger/report.md). The test tools are in [`tools/`](tools/README.md) to fork.
 
 **Next:** bigger eval suites, detectors for loops and repeated reads in real sessions, and turning corrections I keep making into test cases.
 
@@ -178,6 +179,7 @@ Each plugin has a README with its parts, when each one runs, its settings and th
 [agent-orchestration](plugins/agent-orchestration/README.md) ·
 [pre-push](plugins/pre-push/README.md) ·
 [fork-pr-check](plugins/fork-pr-check/README.md) ·
+[meaning-before-mechanism](plugins/meaning-before-mechanism/README.md) ·
 [turn-sound](plugins/turn-sound/README.md) ·
 [attention-levels](plugins/attention-levels/README.md) ·
 [code-voice](plugins/code-voice/README.md)

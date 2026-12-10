@@ -75,8 +75,9 @@ copies_match() {
 }
 check "copies match" "${#copies[@]}" copies_match
 
-# every plugin's rule loads in every session at once; detail belongs in a skill
-RULE_WORDS_MAX=1500
+# every plugin's rule loads in every session at once; detail belongs in a skill.
+# 1700 covers all 13 rules; raise only with a new rule, and trim first
+RULE_WORDS_MAX=1700
 rules=()
 while IFS= read -r f; do rules+=("$f"); done < <(files 'rules/*.md')
 words=0

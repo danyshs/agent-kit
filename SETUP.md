@@ -44,7 +44,7 @@ Restart Claude Code.
 
 ## Copying rules by hand
 
-Every rule is also a plain file in `rules/`. You can paste one into your own `~/.claude/CLAUDE.md` instead of installing the plugin. This works for every rule except `attention-levels`, `guards`, `pre-push` and `rhino-owl`, which need their plugin's scripts. The `agent-orchestration`, `antagonist-protagonist`, `debugging-discipline`, `egm-helper`, `fork-pr-check` and `single-evidence-ledger` rules point to a skill with the detail, so also copy `plugins/<name>/skills/<name>/` into `~/.claude/skills/`. `antagonist-protagonist` also needs its two agents: copy `plugins/antagonist-protagonist/agents/*.md` into `~/.claude/agents/`.
+Every rule is also a plain file in `rules/`. You can paste one into your own `~/.claude/CLAUDE.md` instead of installing the plugin. This works for every rule except `attention-levels`, `guards`, `pre-push` and `rhino-owl`, which need their plugin's scripts. The `agent-orchestration`, `antagonist-protagonist`, `debugging-discipline`, `egm-helper`, `fork-pr-check`, `meaning-before-mechanism` and `single-evidence-ledger` rules point to a skill with the detail, so also copy `plugins/<name>/skills/<name>/` into `~/.claude/skills/`. `antagonist-protagonist` also needs its two agents: copy `plugins/antagonist-protagonist/agents/*.md` into `~/.claude/agents/`.
 
 ## Repo layout
 

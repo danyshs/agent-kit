@@ -19,13 +19,15 @@ For debugging or research that runs past one session, Claude keeps one `FACTS.md
 flowchart LR
     H["H: hypothesis<br/>a guess + what would settle it"] --> T["T: test<br/>written before the change,<br/>one variable"]
     T --> F["F: fact<br/>observed, with evidence"]
-    F --> D["D: derivation<br/>a conclusion from F and D rows"]
+    P["P: policy<br/>an external rule,<br/>quoted not paraphrased"] --> D
+    F --> D["D: derivation<br/>a conclusion from F, P and D rows"]
     D --> H
 ```
 
 | Table | Holds | Example |
 |---|---|---|
 | **F**, fact | Something observed, with its evidence: a file and line, a log line, command output, or what you saw. | F3: the driver drops reports over 64 bytes (`dmesg` line, saved to `evidence/`) |
+| **P**, policy | An external rule, quoted in the target's own words, with its source and read date: another project's contribution guide, a licence, a style ruling. Read like a court ruling, not a summary. | P2: "include the bug number if the patch is related to one" (contributing.md, 2026-12-01) |
 | **D**, derivation | A conclusion, the rows it rests on, and the rule that links them. | D1: from F3 and F5, the overflow is in the driver, not the app |
 | **H**, hypothesis | A guess, and what would settle it. Never cited as a fact. | H2: a smaller report size would fix it |
 | **T**, test | The one thing changed, the result if the guess is right, the result if it's wrong. | T4: set the report size to 32; works if H2 is right |

@@ -9,7 +9,11 @@ These add to EGM's own skills, for a task the egm-helper rule says needs a desig
 
 ## The doc header
 
-Each design doc carries `Stage:` (brainstorm, draft, review, approved, in that order) and `Approved-by-user:` (the user's quoted message and its date, or "nothing yet"), each with the time it was last updated. That header is the one home for the stage. Replies point to it.
+Each design doc carries `Stage:` (brainstorm, draft, review, antagonist, protagonist, approved, in that order) and `Approved-by-user:` (the user's quoted message and its date, or "nothing yet"), each with the time it was last updated. That header is the one home for the stage. Replies point to it.
+
+## The user starts every step
+
+The EGM skills have model invocation disabled: the agent cannot start a step itself. When one is due, it names the exact command for the user to type and waits.
 
 ## Probe before review
 

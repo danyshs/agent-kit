@@ -1,0 +1,9 @@
+{
+  "name": "meaning-before-mechanism",
+  "version": "0.1.0",
+  "description": "Before patching a project you don't own: state the invariant from source, command or record, the maintainer's first objection, and the one question that would kill the patch.",
+  "author": {
+    "name": "danyshs"
+  },
+  "license": "Apache-2.0"
+}

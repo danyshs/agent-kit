@@ -23,7 +23,7 @@
     {
       "name": "debugging-discipline",
       "source": "./plugins/debugging-discipline",
-      "description": "Seven debugging rules, each with the incident behind it.",
+      "description": "Nineteen debugging rules, each with the incident behind it: seven for small fixes, twelve for bugs that survive rebuilds.",
       "category": "support"
     },
     {
@@ -83,7 +83,7 @@
     {
       "name": "single-evidence-ledger",
       "source": "./plugins/single-evidence-ledger",
-      "description": "One home per fact, no stale notes, and a FACTS.md ledger of facts, derivations, hypotheses and tests for long debugging work.",
+      "description": "One home per fact, no stale notes, and a FACTS.md ledger of facts, policies, derivations, hypotheses and tests for long debugging work.",
       "category": "flagship"
     },
     {
@@ -96,6 +96,12 @@
       "name": "fork-pr-check",
       "source": "./plugins/fork-pr-check",
       "description": "In a fork, a bare gh lookup can miss a PR that exists. Pin the upstream and name the repo.",
+      "category": "support"
+    },
+    {
+      "name": "meaning-before-mechanism",
+      "source": "./plugins/meaning-before-mechanism",
+      "description": "Before patching a project you don't own: state the invariant from source, command or record, the maintainer's first objection, and the one question that would kill the patch.",
       "category": "support"
     }
   ]
