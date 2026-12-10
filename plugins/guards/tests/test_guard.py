@@ -43,6 +43,10 @@ def load_guard() -> ModuleType:
     return module
 
 
+# the over-limit cases copy the cap from the script, so raising it doesn't leave a pinned 128 behind
+LIMIT_BYTES = load_guard().MAIN_BYTES_MAX
+
+
 # -- fixture records, in the shapes Claude Code writes to its transcripts
 
 
@@ -378,11 +382,12 @@ class TurnGuard(GuardCase):
 
     def test_main_over_limit_refused(self) -> None:
         with self.session.main.open("wb") as handle:
-            handle.truncate(128 * MEGABYTE + 1)  # sparse: no disk used
-        self.assert_refused("turn", self.hook(), "over the 128 MB limit")
+            handle.truncate(LIMIT_BYTES + 1)  # sparse: no disk used
+        self.assert_refused("turn", self.hook(), f"over the {LIMIT_BYTES // MEGABYTE} MB limit")
 
-    def test_whole_file_one_turn_at_limit_well_under_hook_timeout(self) -> None:
-        # the turn hook times out at 5 s; 3 s leaves room for a slow disk (1.8 s seen under load)
+    def test_whole_file_one_turn_well_under_hook_timeout(self) -> None:
+        # 128 MB, a large turn below the cap; the turn hook times out at 5 s, 3 s leaves room
+        # for a slow disk (1.8 s seen under load)
         write_big_main(self.session.main, [typed("go")], 128 * MEGABYTE)
         started = time.monotonic()
         self.assert_allowed("turn", self.hook())
@@ -608,8 +613,10 @@ class AgentGuard(GuardCase):
 
     def test_size_limits_refused(self) -> None:
         with self.session.main.open("r+b") as handle:
-            handle.truncate(128 * MEGABYTE + 1)
-        self.assert_refused("agent", self.hook("haiku"), "over the 128 MB limit")
+            handle.truncate(LIMIT_BYTES + 1)
+        self.assert_refused(
+            "agent", self.hook("haiku"), f"over the {LIMIT_BYTES // MEGABYTE} MB limit"
+        )
         self.session.write_main([typed("budget $1")])
         for index in range(2):
             path = self.session.write_agent(f"big{index}", [])

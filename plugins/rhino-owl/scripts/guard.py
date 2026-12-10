@@ -19,7 +19,6 @@ import dataclasses
 import datetime
 import fcntl
 import json
-import os
 import re
 import sys
 import time
@@ -29,7 +28,7 @@ from pathlib import Path
 from typing import BinaryIO, cast
 
 MEGABYTE = 1024 * 1024
-MAIN_BYTES_MAX = 128 * MEGABYTE  # real sessions stay well under this
+MAIN_BYTES_MAX = 512 * MEGABYTE  # a review session hit 262 MB mid-review; 128 refused it
 SUBAGENT_FILES_MAX = 64  # most seen in one session 15
 SUBAGENT_BYTES_MAX = 64 * MEGABYTE  # most seen in one session 13.4 MB
 STDIN_BYTES_MAX = 16 * MEGABYTE  # a launch prompt is the big part
@@ -62,7 +61,6 @@ LOCK_POLL_SECONDS = 0.02  # 100 tries: 2 s of the hook's 10 s timeout
 EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 TURN_CAP_PATTERN = re.compile(r"turn\s+cap\s+(\d{1,3}m|off)", re.IGNORECASE)
 SYNTHETIC_MODEL = "<synthetic>"
-SPUR_ENV_NAME = "SPUR_SESSION"  # exported by claude-spur/claude-workspur: flat SPUR subscription
 
 Record = dict[str, object]
 
@@ -277,13 +275,6 @@ def main_transcript(hook_input: Record) -> Path:
     return path
 
 
-def spur_session() -> bool:
-    """A session launched by claude-spur or claude-workspur: its launcher exports SPUR_SESSION.
-    SPUR is paid as a subscription, not per-token dollars, so the budget and turn guards step
-    aside; the model ceiling still applies. Fails closed: only "1" pauses."""
-    return os.environ.get(SPUR_ENV_NAME, "") == "1"
-
-
 # -- turn mode
 
 
@@ -353,8 +344,6 @@ def turn_tokens(records: list[Record]) -> int:
 def run_turn(hook_input: Record) -> str:
     if hook_input.get("agent_id") is not None:
         return ""  # sub-agent calls are agent mode's, by budget
-    if spur_session():
-        return ""  # SPUR launch: flat subscription, no turn cap
     path = main_transcript(hook_input)
     records = read_back(path, checked_size(path, MAIN_BYTES_MAX))
     cap = turn_cap(records)
@@ -772,8 +761,6 @@ def run_agent(hook_input: Record) -> str:
     launch = rates_for_launch(model, prices)
     check_ceiling(model, launch.rates, prices)
     note = f"model {model}" + ("" if launch.priced else " (unpriced, family rates)")
-    if spur_session():
-        return f"guard: budget and turn cap paused (SPUR session); {note}"
     budget = budget_line(main_path)
     if budget.ignored:  # say so, or the user thinks their "yes" raised the cap
         note += (
