@@ -317,6 +317,20 @@ class RunCaseTest(unittest.TestCase):
 
 class ArgvTest(unittest.TestCase):
     # goal: isolation flags always present; skills, rules and trust only when the arm has them
+    def test_argv_effort(self) -> None:
+        # goal: --effort rides on the spec when set and is absent when None
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            home.mkdir()
+            _ = build_claude_argv(
+                make_spec(), "go", None, 0.1, home, cwd=Path(tmp), settings=SETTINGS
+            )
+            argv = build_claude_argv(
+                make_spec(effort="medium"), "go", None, 0.1, home, cwd=Path(tmp), settings=SETTINGS
+            )
+        self.assertNotIn("--effort", [c for c in _])
+        self.assertEqual(argv[argv.index("--effort") + 1], "medium")
+
     def test_argv(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home, cwd = Path(tmp) / "home", Path(tmp) / "cwd"

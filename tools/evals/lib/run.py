@@ -156,6 +156,7 @@ class RunSpec:
     trust_tools: tuple[str, ...]  # the --trust-tools names, already mapped
     credits_max: float
     wall_ms_max: int
+    effort: str | None = None  # claude --effort; None passes no flag
 
 
 @dataclass(frozen=True)
@@ -378,6 +379,7 @@ def plan_runs(
     case_filter: str | None = None,
     repeats_override: int | None = None,
     engine: str = KIRO_ENGINE,
+    effort: str | None = None,
 ) -> list[RunSpec]:
     """One RunSpec per case x arm x repeat. home_sha is filled when the home is built."""
     assert tier in limits.tiers, "tier is defined in limits.json"
@@ -419,6 +421,7 @@ def plan_runs(
                         trust,
                         credits_max,
                         wall_ms_max,
+                        effort if engine == CLAUDE_ENGINE else None,
                     )
                 )
     assert len({spec.run_id for spec in specs}) == len(specs), "run ids are unique"
@@ -1027,6 +1030,8 @@ def build_claude_argv(
     assert settings.strip(), "every turn carries isolation settings"
     argv = ["claude", "-p", "--output-format", "stream-json", "--verbose"]
     argv += ["--model", spec.model_id, "--max-budget-usd", f"{budget_usd:.4f}", *CLAUDE_ISOLATION]
+    if spec.effort:
+        argv += ["--effort", spec.effort]
     argv += ["--settings", settings]
     if (home_dir / "skills").is_dir():
         argv += ["--plugin-dir", str(home_dir)]

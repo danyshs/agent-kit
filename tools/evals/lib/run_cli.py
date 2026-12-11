@@ -57,7 +57,8 @@ from lib.run import (
 
 RUN_USAGE: Final = (
     "usage: eval run <steering|skill|value>/<name> [--engine claude|kiro] [--tier smoke|standard] "
-    "[--model ID] [--arm ARM] [--case ID] [--repeats N] [--probe-run] [--home DIR] "
+    "[--model ID] [--effort low|medium|high|xhigh|max] [--arm ARM] [--case ID] "
+    "[--repeats N] [--probe-run] [--home DIR] "
     "[--rules system-prompt|claude-md] [--shipped]"
 )
 SCRATCH_PARENT: Final = "/tmp"  # throwaway homes and cwds live here, never under the repo
@@ -70,6 +71,7 @@ RULES_FLAGS: Final = ("system-prompt", "claude-md")
 DEFAULT_MODELS: Final = {CLAUDE_ENGINE: CLAUDE_DEFAULT_MODEL, KIRO_ENGINE: DEFAULT_MODEL}
 ARGV_MAX: Final = 16
 REPEATS_MAX: Final = 5  # = MAX_RUNS_PER_CASE
+EFFORTS_LEVELS: Final = ("low", "medium", "high", "xhigh", "max")  # claude --effort choices
 EXIT_OK: Final = 0
 EXIT_BAD_RUN: Final = 1
 EXIT_USAGE: Final = 2
@@ -89,6 +91,18 @@ class RunArgs:
     engine: str = KIRO_ENGINE
     rules_claude_md: bool = False  # Claude: rules via a CLAUDE.md in the home, not system prompt
     shipped: bool = False  # the kit as installed: its own skills ride in every arm but none
+    effort: str | None = None  # claude --effort; claude engine only
+
+
+def _validated_value(flag: str, value: str) -> int | str | None:
+    """--repeats or --effort with its value, or None when the pair is a usage error."""
+    if flag == "--repeats":
+        if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= REPEATS_MAX:
+            return None
+        return int(value)
+    if value not in EFFORTS_LEVELS:
+        return None
+    return value
 
 
 def parse_run_args(argv: list[str], default_home: Path | None = None) -> RunArgs | str:
@@ -99,9 +113,8 @@ def parse_run_args(argv: list[str], default_home: Path | None = None) -> RunArgs
         return RUN_USAGE
     kind, _, name = argv[0].partition("/")
     options: dict[str, str] = {"--tier": "smoke", "--engine": "claude", "--rules": "claude-md"}
-    arm: str | None = None
-    case_id: str | None = None
     repeats: int | None = None
+    effort: str | None = None
     probe = False
     shipped = False
     rest, index = argv[1:], 0
@@ -115,6 +128,7 @@ def parse_run_args(argv: list[str], default_home: Path | None = None) -> RunArgs
             "--tier",
             "--model",
             "--engine",
+            "--effort",
             "--rules",
             "--home",
             "--kiro-home",
@@ -122,15 +136,14 @@ def parse_run_args(argv: list[str], default_home: Path | None = None) -> RunArgs
             "--case",
             "--repeats",
         ) and index + 1 < len(rest):
-            if flag == "--arm":
-                arm = rest[index + 1]
-            elif flag == "--case":
-                case_id = rest[index + 1]
-            elif flag == "--repeats":
-                value = rest[index + 1]
-                if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= REPEATS_MAX:
+            if flag in ("--repeats", "--effort"):
+                got = _validated_value(flag, rest[index + 1])
+                if got is None:
                     return RUN_USAGE
-                repeats = int(value)
+                if flag == "--repeats":
+                    repeats = int(got)
+                else:
+                    effort = str(got)
             else:
                 options["--home" if flag == "--kiro-home" else flag] = rest[index + 1]
             index += 2
@@ -148,14 +161,15 @@ def parse_run_args(argv: list[str], default_home: Path | None = None) -> RunArgs
         name,
         options["--tier"],
         options.get("--model") or DEFAULT_MODELS[engine],
-        arm,
+        options.get("--arm"),
         probe,
         Path(home).expanduser() if home else (default_home or DEFAULT_HOMES[engine]),
-        case_id,
+        options.get("--case"),
         repeats,
         engine,
         options["--rules"] == "claude-md",
         shipped,
+        effort,
     )
 
 
@@ -346,6 +360,8 @@ def run_suite(
         binary = "claude" if args.engine == CLAUDE_ENGINE else "kiro-cli"
         return [f"run: cannot read the {binary} version"], EXIT_BAD_RUN
     trust = CLAUDE_TRUST_NAMES if args.engine == CLAUDE_ENGINE else world.trust_names
+    if args.effort and args.engine != CLAUDE_ENGINE:
+        return ["run: --effort is for the claude engine only"], EXIT_USAGE
     specs = plan_runs(
         cases,
         args.tier,
@@ -359,6 +375,7 @@ def run_suite(
         case_filter=args.case_id,
         repeats_override=args.repeats,
         engine=args.engine,
+        effort=args.effort,
     )
     ceiling = worst_case(specs)
     assert ceiling.run_count == len(specs), "the ceiling counts every planned run"

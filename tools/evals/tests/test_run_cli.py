@@ -208,6 +208,16 @@ class RunSuiteTest(TreeTest):
         assert isinstance(parsed, RunArgs)
         self.assertEqual((parsed.case_id, parsed.repeats), ("c", 3))
 
+    def test_parse_effort(self) -> None:
+        home = Path("/tmp/x")
+        self.assertEqual(parse_run_args(["steering/a", "--effort", "turbo"], home), RUN_USAGE)
+        parsed = parse_run_args(["steering/a", "--effort", "high"], home)
+        assert isinstance(parsed, RunArgs)
+        self.assertEqual(parsed.effort, "high")
+        none = parse_run_args(["steering/a"], home)
+        assert isinstance(none, RunArgs)
+        self.assertIsNone(none.effort)
+
     def test_model_cap_overrides_tier_cap_and_suite_guard(self) -> None:
         tier = {
             "repeats": 1,
