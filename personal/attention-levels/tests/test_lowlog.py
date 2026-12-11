@@ -34,9 +34,16 @@ class LowLogTest(unittest.TestCase):
         return path
 
     def args(self, repo_path: Path, **override: str) -> list[str]:
-        values = {"repo": str(repo_path), "session": "s1", "ask-point": "design fork",
-                  "options": "A or B", "choice": "A", "reason": "simpler",
-                  "spec-edited": "no", "product-facing": "yes"}
+        values = {
+            "repo": str(repo_path),
+            "session": "s1",
+            "ask-point": "design fork",
+            "options": "A or B",
+            "choice": "A",
+            "reason": "simpler",
+            "spec-edited": "no",
+            "product-facing": "yes",
+        }
         values.update({k.replace("_", "-"): v for k, v in override.items()})
         out = ["append"]
         for name, value in values.items():
@@ -48,8 +55,14 @@ class LowLogTest(unittest.TestCase):
         env = dict(os.environ, HOME=str(self.root))
         if path:
             env["PATH"] = path
-        return subprocess.run([sys.executable, "-I", str(LOWLOG)] + argv, capture_output=True,
-                              text=True, env=env, timeout=20, check=False)
+        return subprocess.run(
+            [sys.executable, "-I", str(LOWLOG)] + argv,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=20,
+            check=False,
+        )
 
     def logs(self) -> list[Path]:
         folder = self.root / ".claude" / "lowlog"
@@ -73,8 +86,13 @@ class LowLogTest(unittest.TestCase):
         self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), 2)
 
     def test_bad_fields_exit_2_and_write_nothing(self) -> None:
-        cases = [{"reason": "<omit>"}, {"reason": "  "}, {"reason": "x" * 2001},
-                 {"spec_edited": "maybe"}, {"repo": str(self.repo / "sub")}]
+        cases = [
+            {"reason": "<omit>"},
+            {"reason": "  "},
+            {"reason": "x" * 2001},
+            {"spec_edited": "maybe"},
+            {"repo": str(self.repo / "sub")},
+        ]
         (self.repo / "sub").mkdir()
         for override in cases:
             done = self.run_log(self.args(self.repo, **override))

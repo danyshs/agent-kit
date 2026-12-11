@@ -1339,7 +1339,8 @@ MUTANTS: dict[str, tuple[str, str]] = {
     "flat-rate-mark": ('mark not in ("", "0")', 'mark != ""'),
     "flat-rate-mode": ('hook_input.get("permission_mode") == "bypassPermissions"', "True"),
     "flat-rate-turn": (
-        '    if flat_rate_paused(hook_input):\n        return ""  # flat-rate launch: no turn cap while the marker and mode both hold\n',
+        "    if flat_rate_paused(hook_input):\n        "
+        + 'return ""  # flat-rate: no turn cap while both conditions hold\n',
         "",
     ),
     "flat-rate-note": (

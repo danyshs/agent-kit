@@ -32,8 +32,15 @@ class AttentionTest(unittest.TestCase):
     def run_hook(self, prompt: str, session: str = SESSION) -> tuple[str, str]:
         hook_input = json.dumps({"session_id": session, "prompt": prompt})
         env = dict(os.environ, HOME=self.home.name)
-        done = subprocess.run([sys.executable, "-I", str(ATTENTION)], input=hook_input,
-                              capture_output=True, text=True, env=env, timeout=10, check=False)
+        done = subprocess.run(
+            [sys.executable, "-I", str(ATTENTION)],
+            input=hook_input,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=10,
+            check=False,
+        )
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout.strip(), done.stderr.strip()
 
@@ -121,8 +128,9 @@ class AttentionTest(unittest.TestCase):
 
     def test_line_cap(self) -> None:
         self.level_file.parent.mkdir(parents=True)
-        lines = "".join(f"2026-11-16T00:00:00Z {'LOW' if i % 2 else 'HIGH'} user\n"
-                        for i in range(LINES_MAX))
+        lines = "".join(
+            f"2026-11-16T00:00:00Z {'LOW' if i % 2 else 'HIGH'} user\n" for i in range(LINES_MAX)
+        )
         self.level_file.write_text(lines, encoding="utf-8")
         out, err = self.run_hook(MEDIUM)
         self.assertEqual(out, "Attention level: Medium (hook error)")
@@ -131,8 +139,15 @@ class AttentionTest(unittest.TestCase):
 
     def test_non_object_input(self) -> None:
         env = dict(os.environ, HOME=self.home.name)
-        done = subprocess.run([sys.executable, "-I", str(ATTENTION)], input="[1]",
-                              capture_output=True, text=True, env=env, timeout=10, check=False)
+        done = subprocess.run(
+            [sys.executable, "-I", str(ATTENTION)],
+            input="[1]",
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=10,
+            check=False,
+        )
         self.assertEqual(done.stdout.strip(), "Attention level: Medium (hook error)")
 
 

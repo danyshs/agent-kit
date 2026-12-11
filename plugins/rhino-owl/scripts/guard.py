@@ -297,7 +297,6 @@ def main_transcript(hook_input: Record) -> Path:
     return path
 
 
-
 def flat_rate_paused(hook_input: Record) -> bool:
     """A launcher session on a flat-subscription model side: the launcher sets the marker env
     and keeps the session in bypass mode, the subscription side. Switching to a metered model
@@ -378,7 +377,7 @@ def run_turn(hook_input: Record) -> str:
     if hook_input.get("agent_id") is not None:
         return ""  # sub-agent calls are agent mode's, by budget
     if flat_rate_paused(hook_input):
-        return ""  # flat-rate launch: no turn cap while the marker and mode both hold
+        return ""  # flat-rate: no turn cap while both conditions hold
     path = main_transcript(hook_input)
     records = read_back(path, checked_size(path, MAIN_BYTES_MAX))
     cap = turn_cap(records)
