@@ -1260,6 +1260,10 @@ MUTANTS: dict[str, tuple[str, str]] = {
         'if mode == "turn":  # a broken turn cap',
         "if False:  # a broken turn cap",
     ),
+    "cache-uptodate": ("if entry.offset >= stat.st_size:", "if entry.offset > stat.st_size:"),
+    "brief-min": ("BRIEF_CHARS_MIN = 40", "BRIEF_CHARS_MIN = 4"),
+    "cap-boundary": ("if len(waiting) < launch_cap:", "if len(waiting) <= launch_cap:"),
+    "denial-3rd": ("DENIALS_ESCALATE_AFTER = 3", "DENIALS_ESCALATE_AFTER = 30"),
     "exit-wrap": ("", ""),  # applied to the hook command inside HookCommands
 }
 
