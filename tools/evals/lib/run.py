@@ -128,6 +128,9 @@ class RunLimits:
     tiers: dict[str, TierLimits]
     model_run_credits_max: dict[str, float] = field(default_factory=lambda: {})
     cost_unit: str = "credits"  # "usd" for Claude: every *credits* field then holds dollars
+    # how many times a single run that hit the wall is re-executed before it counts as
+    # aborted; per suite launch, shared across specs. 0 (Kiro default) retries nothing.
+    run_timeout_retries_max: int = 0
 
 
 @dataclass(frozen=True)
@@ -347,6 +350,7 @@ def load_run_limits(path: Path, engine: str = KIRO_ENGINE) -> RunLimits:
     probe_wall = _optional_positive(cost_raw, "PROBE_RUN_WALL_MS_MAX", whole=True)
     if probe_credits is None or probe_wall is None:
         raise ValueError(f"{path}: the PROBE_RUN_* floors must be set")
+    retries = _optional_positive(cost_raw, "RUN_TIMEOUT_RETRIES_MAX", whole=True)
     limits = RunLimits(
         stream_bytes_max=_positive_int(raw, "STREAM_BYTES_MAX"),
         harness_errors_max=_positive_int(raw, "CONSECUTIVE_HARNESS_ERRORS_MAX"),
@@ -359,6 +363,7 @@ def load_run_limits(path: Path, engine: str = KIRO_ENGINE) -> RunLimits:
             cost_raw.get(f"MODEL_RUN_{cost}_MAX"), f"MODEL_RUN_{cost}_MAX"
         ),
         cost_unit=COST_UNITS[engine],
+        run_timeout_retries_max=int(retries) if retries is not None else 0,
     )
     assert set(limits.tiers) >= set(TIERS), "smoke and standard tiers are defined"
     assert limits.probe_credits_max > 0, "probe cap is positive"

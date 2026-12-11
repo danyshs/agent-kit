@@ -14,6 +14,7 @@ import unittest
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 from unittest import mock
 
 from lib import isolation_probe
@@ -27,6 +28,7 @@ from tests.helpers_run import (
     SHELL_OK_SESSION,
     fake_kiro,
     fixture_text,
+    write_session_log,
 )
 from tests.test_dataset import TreeTest
 
@@ -255,6 +257,92 @@ class RunSuiteTest(TreeTest):
         self.assertEqual(rows[0]["status"], "budget_abort")
         self.assertIn("runs=1 passed=0 failed=0 aborted=1", lines[-1])
         self.assertIn("probe total spent", "\n".join(lines))
+        self.assertEqual(code, 1)
+
+    def flaky_kiro(self, ok_stream: str, timeout_first: int, always_timeout: bool) -> Invoker:
+        """A kiro-cli whose runs time out for the first timeout_first calls (or always),
+        then replay ok_stream; --version never times out."""
+        seen = iter(range(timeout_first + 1))
+
+        def invoke(argv: list[str], env: object, cwd: Path, timeout_s: float) -> InvokeResult:
+            if argv[1] == "--version":
+                return InvokeResult("kiro-cli 3.2.1", "", 0, False, 1)
+            nth = next(seen, timeout_first + 1)
+            if always_timeout or nth < timeout_first:
+                return InvokeResult("", "", 0, True, 3)
+            assert isinstance(env, Mapping)
+            home = cast(Mapping[str, str], env)["KIRO_HOME"]
+            write_session_log(Path(home), SHELL_OK_SESSION, CALLS)
+            return InvokeResult(ok_stream, "[INFO] fake\n", 0, False, 100)
+
+        return invoke
+
+    def test_timeout_run_is_retried_alone(self) -> None:
+        # RUN_TIMEOUT_RETRIES_MAX: the wall-casualty run re-executes under its own
+        # run_id; the other arm's runs are not redone (no whole-case rerun)
+        self.set_limits(RUN_TIMEOUT_RETRIES_MAX=2)
+        lines, code = self.go(
+            self.args(probe=False),
+            self.flaky_kiro(fixture_text(SHELL_OK), timeout_first=1, always_timeout=False),
+        )
+        rows = self.ledger_rows()
+        self.assertEqual([r["status"] for r in rows], ["timeout", "ok", "ok"])
+        self.assertTrue(str(rows[1]["run_id"]).endswith("-x1"), "the retry gets its own run id")
+        self.assertEqual(rows[1]["repeat_index"], rows[0]["repeat_index"], "the same slot re-runs")
+        self.assertIn("runs=3 passed=2 failed=0 aborted=1", lines[-1])
+        self.assertEqual(code, 1, "the timed-out attempt still counts as an abort")
+
+    def test_timeout_retries_exhausted(self) -> None:
+        self.set_limits(RUN_TIMEOUT_RETRIES_MAX=1)
+        lines, code = self.go(
+            self.args(probe=False),
+            self.flaky_kiro(fixture_text(SHELL_OK), timeout_first=0, always_timeout=True),
+        )
+        rows = self.ledger_rows()
+        self.assertEqual(len(rows), 3, "spec 1 gets its one retry, spec 2 gets none")
+        self.assertTrue(str(rows[1]["run_id"]).endswith("-x1"))
+        self.assertIn("runs=3 passed=0 failed=0 aborted=3", lines[-1])
+        self.assertEqual(code, 1)
+
+    def test_retry_budget_is_suite_wide(self) -> None:
+        # every run times out; the two retries both go to spec 1 (they happen where the
+        # timeouts are), and spec 2 gets none: the budget is spent, the loop ends
+        self.set_limits(RUN_TIMEOUT_RETRIES_MAX=2)
+        lines, code = self.go(
+            self.args(probe=False),
+            self.flaky_kiro(fixture_text(SHELL_OK), timeout_first=0, always_timeout=True),
+        )
+        rows = self.ledger_rows()
+        self.assertEqual(len(rows), 4, "2 planned runs + both retries, all on spec 1")
+        self.assertTrue(str(rows[1]["run_id"]).endswith("-x1"))
+        self.assertTrue(str(rows[2]["run_id"]).endswith("-x2"))
+        self.assertFalse(str(rows[3]["run_id"]).endswith("-x1"), "the budget is spent")
+        self.assertIn("runs=4 passed=0 failed=0 aborted=4", lines[-1])
+        self.assertEqual(code, 1)
+
+    def test_harness_error_is_not_retried(self) -> None:
+        self.set_limits(RUN_TIMEOUT_RETRIES_MAX=2)
+
+        def broken(argv: list[str], env: object, cwd: Path, timeout_s: float) -> InvokeResult:
+            if argv[1] == "--version":
+                return InvokeResult("kiro-cli 3.2.1", "", 0, False, 1)
+            return InvokeResult("garbage", "", 0, False, 5)  # a harness error, not a timeout
+
+        _, code = self.go(self.args(), broken)
+        rows = self.ledger_rows()
+        self.assertEqual(len(rows), 2, "no retry: only the planned runs")
+        self.assertFalse(any("-x1" in str(r["run_id"]) for r in rows))
+        self.assertEqual(code, 1)
+
+    def test_probe_run_never_retries(self) -> None:
+        self.set_limits(RUN_TIMEOUT_RETRIES_MAX=2)
+        _, code = self.go(
+            self.args(probe=True),
+            self.flaky_kiro(fixture_text(SHELL_OK), timeout_first=0, always_timeout=True),
+        )
+        rows = self.ledger_rows()
+        self.assertEqual(len(rows), 2, "a probe takes no retries")
+        self.assertFalse(any("-x1" in str(r["run_id"]) for r in rows))
         self.assertEqual(code, 1)
 
     def test_harness_errors_abort_the_suite(self) -> None:

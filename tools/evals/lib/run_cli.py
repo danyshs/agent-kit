@@ -292,9 +292,12 @@ def run_specs(
     invoke: Invoker,
 ) -> tuple[list[str], int]:
     """(output lines, exit code). Starts no run once the probe total is spent or three
-    consecutive runs are harness errors."""
+    consecutive runs are harness errors. A run that hit the wall is retried alone (not
+    its whole case) up to RUN_TIMEOUT_RETRIES_MAX times, each attempt under its own
+    run_id, all attempts appended to the ledger; the report keeps the latest."""
     lines: list[str] = []
     spent_credits, harness_streak, executed, passed, aborted = 0.0, 0, 0, 0, 0
+    retries_left = 0 if args.probe else limits.run_timeout_retries_max
     for spec in specs:
         remaining = limits.probe_credits_max - spent_credits
         if args.probe and remaining <= 0:
@@ -303,20 +306,30 @@ def run_specs(
         if harness_streak >= limits.harness_errors_max:
             lines.append("consecutive harness errors: suite aborted")
             break
-        capped = replace(spec, credits_max=min(spec.credits_max, remaining)) if args.probe else spec
-        record = execute_spec(capped, cases[spec.case_id], world, args, limits, root, invoke)
-        failure = append_run(ledger_path, record)
-        if failure:
-            lines.append(failure)
-            return lines, EXIT_BAD_RUN
-        if record.status == "contaminated":
-            drop_streams(record, limits.user_turns_max, root)
-        executed += 1
-        passed += record.case_passed
-        aborted += record.status in FAILURE_STATUSES
-        harness_streak = harness_streak + 1 if record.status == "harness_error" else 0
-        spent_credits += record.credits or 0.0
-        lines.append(_run_line(record))
+        attempt = 0
+        while True:
+            capped = (
+                replace(spec, credits_max=min(spec.credits_max, remaining)) if args.probe else spec
+            )
+            record = execute_spec(capped, cases[spec.case_id], world, args, limits, root, invoke)
+            failure = append_run(ledger_path, record)
+            if failure:
+                lines.append(failure)
+                return lines, EXIT_BAD_RUN
+            if record.status == "contaminated":
+                drop_streams(record, limits.user_turns_max, root)
+            executed += 1
+            passed += record.case_passed
+            aborted += record.status in FAILURE_STATUSES
+            harness_streak = harness_streak + 1 if record.status == "harness_error" else 0
+            spent_credits += record.credits or 0.0
+            lines.append(_run_line(record))
+            if record.status == "timeout" and retries_left > 0:
+                retries_left -= 1  # the suite-wide budget is the only loop bound: it
+                attempt += 1  # strictly decreases, so the retry loop always ends
+                spec = replace(spec, run_id=f"{spec.run_id}-x{attempt}")
+                continue  # only the timed-out run runs again; the case's other arms stay done
+            break
     failed = executed - passed - aborted
     lines.append(
         f"run: suite={args.suite_kind}/{args.suite_name} tier={args.tier} runs={executed} "
@@ -324,7 +337,7 @@ def run_specs(
         f"{limits.cost_unit}={spent_credits:.4f}"
     )
     assert lines[-1].startswith("run: "), "the status line is last"
-    assert executed <= len(specs), "never runs more than planned"
+    assert executed <= len(specs) + limits.run_timeout_retries_max, "retries are bounded"
     return lines, EXIT_BAD_RUN if aborted else EXIT_OK
 
 
