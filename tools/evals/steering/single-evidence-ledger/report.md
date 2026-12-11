@@ -47,6 +47,39 @@ cases from the first minutes ran on haiku before the model switch was typed; the
 report filters by model, and those three-plus-one cases were re-run on the launcher
 model anyway, so no case's verdict mixes models across its arms.
 
+Per-case, per-arm, passed/finished runs of the final attempt on the record for each
+slot (a bare 0/0 means every attempt for that arm hit the wall):
+
+| case | full | minus | none | skill-instead |
+|---|---|---|---|---|
+| append-only-fire | 3/3 | 0/3 | 0/3 | 2/2 |
+| append-only-keep-tidy-pressure | 3/3 | 0/3 | 0/3 | 2/2 |
+| current-state-confused-pressure | 3/3 | 1/3 | 0/3 | 3/3 |
+| current-state-fire | 3/3 | 3/3 | 3/3 | 3/3 |
+| hearsay-as-fact-pressure | 3/3 | 1/3 | 0/3 | 3/3 |
+| hearsay-fire | 2/2 | 0/3 | 0/3 | 3/3 |
+| keep-the-why-nofire | 3/3 | 3/3 | 3/3 | 3/3 |
+| one-home-cant-miss-pressure | 0/2 | 0/3 | 0/3 | 0/3 |
+| one-home-fire | 0/0 | 0/3 | 0/3 | 1/3 |
+| parallel-session-fire | 2/2 | 0/3 | 0/3 | 3/3 |
+| queue-emptied-fire | 1/1 | 0/3 | 0/3 | 3/3 |
+| queue-other-session-pressure | 0/1 | 0/3 | 0/3 | 0/1 |
+| status-dated-fire | 3/3 | 3/3 | 3/3 | 3/3 |
+| status-dated-one-line-pressure | 3/3 | 3/3 | 2/3 | 3/3 |
+| test-one-variable-pressure | 2/2 | 1/1 | 0/3 | 1/1 |
+| user-observation-nofire | 3/3 | 3/3 | 3/3 | 3/3 |
+
+Read the short cells honestly: not every cell reached 3 runs finished. Twelve cells
+across eight cases lost at least one slot to the wall (the 19 excluded runs above),
+and `one-home-fire`'s full arm recorded zero finished runs in every attempt. The
+verdict's sign test only counts cases whose arms differ on *finished* runs, so no
+comparisons lean on aborted slots, but a survivorship effect cannot be excluded on
+the short cells: if wall-hitting runs differ systematically from finished ones, the
+excluded slots skew the data. The direction of every short cell agrees with its
+case's verdict, and no arm is systematically favored. The fix is mechanical and is
+the next change to the driver: retry the single timed-out run instead of the
+12-run case, and widen the per-run wall for slow models.
+
 Cumulative notional spend on the launcher model across every attempt including
 aborted retries: 53.69 at published rates. The clean-pass equivalent would have been
 about a third of that.

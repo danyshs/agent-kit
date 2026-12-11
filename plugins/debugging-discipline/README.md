@@ -1,6 +1,6 @@
 # debugging-discipline
 
-Nineteen debugging rules, each from a real mistake. The everyday seven: exit code 0 doesn't prove a check passed, a partial win doesn't reset the change-tracks counter. The rest load only when their condition applies: deep reproduction for bugs that survive rebuilds, ship provenance for CLIs, daemons and unpacked runtimes.
+Nineteen debugging rules, each from a real mistake. The everyday seven load first when the skill opens: exit code 0 doesn't prove a check passed, a partial win doesn't reset the change-tracks counter. The deep-repro and ship-provenance files open only when their condition applies: deep reproduction for bugs that survive rebuilds, ship provenance for CLIs, daemons and unpacked runtimes.
 
     claude plugin install debugging-discipline@agent-kit
 
