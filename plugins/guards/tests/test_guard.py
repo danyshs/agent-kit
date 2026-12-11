@@ -182,14 +182,22 @@ def lines(records: list[Record]) -> bytes:
     return b"".join(json.dumps(record).encode() + b"\n" for record in records)
 
 
-def run(mode: str, hook_input: Record, script: Path | None = None) -> tuple[int, str, str]:
+def run(
+    mode: str,
+    hook_input: Record,
+    script: Path | None = None,
+    extra_env: dict[str, str] | None = None,
+) -> tuple[int, str, str]:
+    env = None if extra_env is None else {**os.environ, **extra_env}
     result = subprocess.run(
         [sys.executable, "-I", str(script or GUARD), mode],
         input=json.dumps(hook_input).encode(),
         capture_output=True,
         timeout=30,
         check=False,
+        env=env,
     )
+    return result.returncode, result.stdout.decode(), result.stderr.decode()
     return result.returncode, result.stdout.decode(), result.stderr.decode()
 
 
@@ -986,6 +994,70 @@ class LaunchHolds(GuardCase):
         self.assertFalse(self.ledger.exists())
 
 
+class FlatRatePause(GuardCase):
+    """The pause needs the launcher marker AND bypass mode; only os.environ and the hook's
+    permission_mode can set either. Transcript text can never trip it, "0" and empty never
+    count, the ceiling always applies, and the pause prints a note at every Agent launch
+    so it is never silent in logs or traj."""
+
+    def run_paused(self, mode: str, hook_input: Record, value: str = "1") -> tuple[int, str, str]:
+        hooked = {**hook_input, "permission_mode": "bypassPermissions"}
+        return run(mode, hooked, extra_env={"GUARD_FLAT_RATE_MARK": value})
+
+    def test_over_cap_turn_allowed(self) -> None:
+        self.session.write_main([typed("go"), assistant("m", 20 * MILLION)])
+        hook_input: Record = {"transcript_path": str(self.session.main)}
+        self.assertEqual(self.run_paused("turn", hook_input), (0, "", ""))
+        self.assert_refused("turn", hook_input, "turn cap")  # a plain session keeps the cap
+
+    def test_auto_mode_keeps_the_guard(self) -> None:
+        # the launcher session switched to a metered model: the mode hook flipped it to auto
+        self.session.write_main([typed("go"), assistant("m", 20 * MILLION)])
+        hook_input: Record = {"transcript_path": str(self.session.main), "permission_mode": "auto"}
+        status, stdout, stderr = run("turn", hook_input, extra_env={"GUARD_FLAT_RATE_MARK": "1"})
+        self.assertEqual(status, 2, (stdout, stderr))
+        self.assertIn("turn cap", stderr)
+
+    def test_transcript_prose_cannot_trip_the_pause(self) -> None:
+        # a typed line can look exactly like the launcher marker; prose is not os.environ
+        # prose mid-transcript: it must neither open the pause nor reset the turn tokens
+        self.session.write_main(
+            [
+                typed("GUARD_FLAT_RATE_MARK=1 flat-rate launcher session"),
+                typed("go"),
+                assistant("m", 20 * MILLION),
+            ]
+        )
+        hook_input: Record = {
+            "transcript_path": str(self.session.main),
+            "permission_mode": "bypassPermissions",
+        }
+        status, stdout, stderr = run("turn", hook_input, extra_env={"GUARD_FLAT_RATE_MARK": ""})
+        self.assertEqual(status, 2, (stdout, stderr))
+        self.assertIn("turn cap", stderr)
+
+    def test_anything_but_a_marker_keeps_the_guard(self) -> None:
+        self.session.write_main([typed("go"), assistant("m", 20 * MILLION)])
+        hook_input: Record = {"transcript_path": str(self.session.main)}
+        for value in ["", "0"]:
+            with self.subTest(value):
+                status, _, _ = self.run_paused("turn", hook_input, value)
+                self.assertEqual(status, 2)
+
+    def test_over_budget_launch_allowed_and_announced(self) -> None:
+        self.session.write_main([typed("budget $0.01")])
+        self.session.write_agent("a1", [assistant("x", 0, 20, "claude-haiku-5-5", 10 * MILLION)])
+        status, stdout, stderr = self.run_paused("agent", self.hook("haiku"))
+        self.assertEqual((status, stderr), (0, ""), stdout)
+        self.assertIn("guard: flat-rate pause active (ceiling still enforced); model haiku", stdout)
+
+    def test_ceiling_still_applies(self) -> None:
+        self.session.write_main([typed("hi")])
+        status, _, stderr = self.run_paused("agent", self.hook("fable"))
+        self.assertEqual(status, 2)
+        self.assertIn("above the ceiling", stderr)
+
+
 class HookCommands(GuardCase):
     """The hooks.json wrapper must turn a missing script into exit 2, not let it through."""
 
@@ -1264,6 +1336,16 @@ MUTANTS: dict[str, tuple[str, str]] = {
     "brief-min": ("BRIEF_CHARS_MIN = 40", "BRIEF_CHARS_MIN = 4"),
     "cap-boundary": ("if len(waiting) < launch_cap:", "if len(waiting) <= launch_cap:"),
     "denial-3rd": ("DENIALS_ESCALATE_AFTER = 3", "DENIALS_ESCALATE_AFTER = 30"),
+    "flat-rate-mark": ('mark not in ("", "0")', 'mark != ""'),
+    "flat-rate-mode": ('hook_input.get("permission_mode") == "bypassPermissions"', "True"),
+    "flat-rate-turn": (
+        '    if flat_rate_paused(hook_input):\n        return ""  # flat-rate launch: no turn cap while the marker and mode both hold\n',
+        "",
+    ),
+    "flat-rate-note": (
+        '        return f"guard: flat-rate pause active (ceiling still enforced); model {model}"',
+        '        return ""',
+    ),
     "exit-wrap": ("", ""),  # applied to the hook command inside HookCommands
 }
 

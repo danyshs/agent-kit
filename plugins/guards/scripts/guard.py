@@ -27,6 +27,7 @@ import dataclasses
 import datetime
 import fcntl
 import json
+import os
 import re
 import sys
 import time
@@ -81,6 +82,7 @@ LOCK_POLL_SECONDS = 0.02  # 100 tries: 2 s of the hook's 10 s timeout
 EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 TURN_CAP_PATTERN = re.compile(r"turn\s+cap\s+(\d{1,3}m|off)", re.IGNORECASE)
 SYNTHETIC_MODEL = "<synthetic>"
+FLAT_RATE_MARK = "GUARD_FLAT_RATE_MARK"  # launcher-set; a flat-subscription session marker
 
 Record = dict[str, object]
 
@@ -295,6 +297,17 @@ def main_transcript(hook_input: Record) -> Path:
     return path
 
 
+
+def flat_rate_paused(hook_input: Record) -> bool:
+    """A launcher session on a flat-subscription model side: the launcher sets the marker env
+    and keeps the session in bypass mode, the subscription side. Switching to a metered model
+    flips the mode and the caps return. Fails closed: only a non-empty marker other than "0"
+    AND exactly bypass mode pause anything; transcript text can never set either. The ceiling
+    check runs before this, so it applies even while paused."""
+    mark = os.environ.get(FLAT_RATE_MARK, "")
+    return mark not in ("", "0") and hook_input.get("permission_mode") == "bypassPermissions"
+
+
 # -- turn mode
 
 
@@ -364,6 +377,8 @@ def turn_tokens(records: list[Record]) -> int:
 def run_turn(hook_input: Record) -> str:
     if hook_input.get("agent_id") is not None:
         return ""  # sub-agent calls are agent mode's, by budget
+    if flat_rate_paused(hook_input):
+        return ""  # flat-rate launch: no turn cap while the marker and mode both hold
     path = main_transcript(hook_input)
     records = read_back(path, checked_size(path, MAIN_BYTES_MAX))
     cap = turn_cap(records)
@@ -1242,6 +1257,9 @@ def run_agent(hook_input: Record) -> str:
     model = resolve_model(hook_input, main_path)
     launch = rates_for_launch(model, prices)
     check_ceiling(model, launch.rates, prices)
+    if flat_rate_paused(hook_input):
+        # never silent: the pause shows in the session log at every launch
+        return f"guard: flat-rate pause active (ceiling still enforced); model {model}"
     prompt = field(hook_input, "tool_input", "prompt")
     subagent_type = field(hook_input, "tool_input", "subagent_type")
     note = f"model {model}" + ("" if launch.priced else " (unpriced, family rates)")

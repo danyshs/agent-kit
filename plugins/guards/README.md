@@ -27,6 +27,7 @@ Spend is read from the session's own logs: each sub-agent's usage, priced from `
 | Turn cap | Type `turn cap 30m` or `turn cap off`. | 10 million tokens per turn |
 | Launch cap | Type `launch cap 6` or `launch cap off`. Counts launches whose sub-agents haven't replied; a reply frees its slot. Blocked at the cap with nothing else to try, the escalation names this line. | At most 4 launches waiting at once |
 | Model ceiling | The `ceiling` entry in `scripts/prices.json`. | Opus 5.5: anything priced above it is refused |
+| Flat-rate pause | A launcher that runs on a flat subscription (its own model side, kept in bypass mode) sets the `GUARD_FLAT_RATE_MARK` environment variable on the session to any value other than `0`. While both the marker and bypass mode hold, the budget and turn cap pause and every sub-agent launch prints `guard: flat-rate pause active (ceiling still enforced)`, so the pause is visible in the session log. Switching the session to a metered model flips the mode and the caps return; the model ceiling always applies either way. Transcript text can never set the marker (only the environment can), and `0` or empty never counts. | Off: the marker must be set by a launcher and the session must be in bypass mode |
 
 ## The brief check
 
