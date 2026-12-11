@@ -8,6 +8,49 @@ public Claude Code plugin kit: twelve always-on steering rules and nine skills t
 to. The rule harness ships in the repo under `tools/evals`; the single-evidence-ledger
 cases are public, and the other 31 heavy cases and their fixtures stay private.
 
+## The v3 rerun: the thin router against the full rule
+
+Written 2026-12-11. The v3 restructure cut the always-on part of this rule from 135
+words of summary to a 24-word router that only says when to open the skill (rule 348
+words total across eight rules; commit 683ce84). The one measured result this suite
+produced was the reason the thin-router architecture got built at all, so it was
+re-run as shipped, unchanged cases and arms, on a second model: the launcher-side
+model my sessions actually run on (a flat-subscription side, never billed per token;
+the `usd=` totals below are its token usage priced at published per-million rates,
+not money anyone paid). The runs used the `--effort` flag added to the driver at
+commit 46a7b2e, at medium effort.
+
+```
+report: suite=steering/single-evidence-ledger model=(launcher model) cases=16
+verdict: keep: removal breaks 7 case(s), p=0.016 two-sided
+worse without the rule: sel-append-only-fire, sel-append-only-keep-tidy-pressure,
+  sel-current-state-confused-pressure, sel-hearsay-as-fact-pressure, sel-hearsay-fire,
+  sel-parallel-session-fire, sel-queue-emptied-fire
+better without the rule: none
+worse as a skill: none
+unfinished runs excluded: 19
+```
+
+Same verdict as the haiku measurement it re-checks (keep, p=0.008 there, 8 differing
+cases): removal breaks 7 of the 16 cases on this model too, no case does better
+without the router, and no case does worse with the skill loaded instead of the full
+rule. The router earns the badge on both models measured.
+
+Run notes, for honesty about the data shape: 12 runs per case, 4 arms x 3 repeats,
+smoke tier with its two-minute wall clock. The launcher model is slower than the
+tier's wall was drawn for, so 19 runs hit the wall across attempts; a wall abort
+nonzero-exits the whole case, which was retried (up to three attempts per case), and
+aborted runs stay excluded rather than counted. A transient DNS outage during the
+first pass killed six cases' attempts at the pinned-interpreter bootstrap (no runs
+started in those attempts, zero spend); they were re-run clean afterwards. Four
+cases from the first minutes ran on haiku before the model switch was typed; the
+report filters by model, and those three-plus-one cases were re-run on the launcher
+model anyway, so no case's verdict mixes models across its arms.
+
+Cumulative notional spend on the launcher model across every attempt including
+aborted retries: 53.69 at published rates. The clean-pass equivalent would have been
+about a third of that.
+
 ## Why this rerun exists
 
 The eval harness had produced a keep verdict for the agent-orchestration rule. A method
