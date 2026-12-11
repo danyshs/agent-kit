@@ -1,4 +1,5 @@
 ---
+version: "1.0.0"
 name: antagonist-protagonist
 description: How to run the antagonist and protagonist passes on a spec or plan before approval: when they run, the order, the brief template, who decides, the final table and pushback_report.md. Load before launching either reviewer.
 ---

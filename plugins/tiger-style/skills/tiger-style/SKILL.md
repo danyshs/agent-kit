@@ -1,4 +1,5 @@
 ---
+version: "1.0.0"
 name: tiger-style
 description: TigerBeetle's TigerStyle coding discipline (safety, performance, developer experience) for writing or reviewing code in any language; rules files cover Python, fish, Lua, Rust, Java, Zig, C, C++, Go and TypeScript. Load it when the user says "tiger style" or "tigerstyle", and also when they name one of its rules without the style's name, since those rules are this skill's own, namely assertion density, paired assertions, bounded loops, a limit on everything, NASA Power of Ten (Power of 10), units in names (suffixes like _ms, _bytes), the 70-line function limit, no recursion. Not for animals, CSS styles or generic code review.
 ---

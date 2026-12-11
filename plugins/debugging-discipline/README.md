@@ -1,6 +1,6 @@
 # debugging-discipline
 
-Nineteen debugging rules, each from a real mistake. The small-fix seven: exit code 0 doesn't prove a check passed, a partial win doesn't reset the change-tracks counter. The rest are for bugs that survive rebuilds: build a standalone replayer, treat your own probe as the first suspect, a proof expires with any edit, provenance of shipped components.
+Nineteen debugging rules, each from a real mistake. The everyday seven: exit code 0 doesn't prove a check passed, a partial win doesn't reset the change-tracks counter. The rest load only when their condition applies: deep reproduction for bugs that survive rebuilds, ship provenance for CLIs, daemons and unpacked runtimes.
 
     claude plugin install debugging-discipline@agent-kit
 
@@ -8,8 +8,10 @@ Nineteen debugging rules, each from a real mistake. The small-fix seven: exit co
 
 | Part | File | When it runs |
 |---|---|---|
-| Rule | `rules/debugging-discipline.1.json` ([plain copy](../../rules/debugging-discipline.md)) | In context from the start of every session: the seven small-fix titles, the trigger for reading the skill, and the twelve harder-bug titles |
-| Skill | `skills/debugging-discipline/SKILL.md` | Claude reads it when it debugs, fixes a type error or warning, writes a check or stop condition, or hits a bug that has outlived three rebuild attempts: each rule in full, with its incident |
+| Rule | `rules/debugging-discipline.1.json` ([plain copy](../../rules/debugging-discipline.md)) | In context from the start of every session: a thin router that says when to open the skill |
+| Skill | `skills/debugging-discipline/SKILL.md` | Claude reads it when it fixes a type/lint error, writes a check, gate or stop condition, works a bug that survived two fixes or three rebuilds, or ships a CLI/daemon. Rules 1-7: everyday fixes, types, exit-0 checks, fail-closed guards |
+| Reference | `skills/debugging-discipline/references/deep-repro.md` | Linked from the skill: standalone replayers, probe distrust, log signatures, pinned observables, cause counting, verdicts-not-asserts, binary-interface constants (rules 8-9, 14-19) |
+| Reference | `skills/debugging-discipline/references/ship-provenance.md` | Linked from the skill: live-proof expiry, off-by-default platform guards, the no-hooks done gate, shipped-component provenance (rules 10-13) |
 
 Writes no files.
 

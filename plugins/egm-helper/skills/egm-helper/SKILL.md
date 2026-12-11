@@ -1,4 +1,5 @@
 ---
+version: "1.0.0"
 name: egm-helper
 description: House rules for a design-doc task run with Google's EGM, once the egm-helper rule says a task needs a doc. The doc header, probing before review, what reviewers may see, review limits, building to the approved spec, and what to do when the user wants to skip the doc. Read before drafting.
 ---

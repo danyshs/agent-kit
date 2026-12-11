@@ -1,11 +1,12 @@
 ---
 name: single-evidence-ledger
+version: "1.0.0"
 description: The full rules for where facts live and how a claim becomes one: one home per fact, no notes about past state, dated status claims, and the FACTS.md ledger of facts, policies, derivations, hypotheses and tests. Read before creating or editing FACTS.md, a handoff or a status doc.
 ---
 
 # Single evidence ledger, in full
 
-The single-evidence-ledger rule keeps the short form loaded in every session. Here is each rule in full.
+Read this skill before creating or editing `FACTS.md`, a handoff, or a status doc.
 
 ## Where facts live
 
@@ -56,8 +57,8 @@ or where acting on a wrong belief would cost a rebuild. Not for small, clear fix
     Incident: a contribution guide's "do this IF your patch relates to a bug report" was paraphrased
     into "a bug must be filed first", and a whole handoff grew on the phantom requirement.
   - **D, Derivation:** conclusion | the F and D rows it rests on | the rule that connects them. A
-    rule we supply ourselves is an assumption: give it a name (R-a, R-b, ...) and every
-    conclusion that uses it carries it.
+    rule we supply ourselves is an assumption: state it inline on the D row and carry that
+    assumption explicitly on any later conclusion that depends on it.
   - **H, Hypothesis (open):** what might be true | what would settle it. An H is never cited as
     a fact.
   - **T, Test:** the plan is written before the change is applied: the one variable changed |
@@ -68,16 +69,9 @@ or where acting on a wrong belief would cost a rebuild. Not for small, clear fix
   an F turns out wrong, a new D or T row says so with its evidence ("H5 refuted"); the only
   change to the old row is a pointer to that new row, or a status tail on a T plan row
   ("done, F96").
-- To learn from another repo, a GPL file or a decompiled binary, distill, then build blind. Whoever
-  reads it writes only F rows in FACTS.md (offsets, flags, sizes, behaviour, each with its source),
-  never code. A fresh agent that hasn't seen it writes the code from the rows it's given, and flags
-  any fact it can't act on without guessing. This applies to private code too: plagiarism is wrong whoever
-  sees it. This is also how binary-interface constants cross: as recorded rows a fresh writer reads,
-  never as a header the writer opened. Why: a probe was written in the same context that had just read the
-  driver it learned from.
-- Rhinos (the rhino-owl plugin) are exempt: their code is thrown away with them, so they may
-  read and run anything. Only the Owl's rows survive, and whoever builds from those rows must not
-  have opened a rhino's worktree.
+- For clean-room distillation from external, GPL, or decompiled sources, or throwaway prototype runs, read the `rhino-owl` skill.
 - Parallel sessions don't assign IDs. They write unnumbered rows to a `proposed-ledger.md` next
   to their work; the ledger's owner numbers and merges them, so two sessions never take the same
-  ID. That file is an edit queue (above).
+  ID. That file is an edit queue (above). Tag each proposed batch with `expires_at: <ISO-8601 UTC>`
+  (default +24h from creation); once expired and unmerged, the ledger owner may archive or supersede
+  stale claims without waiting on a dead session.

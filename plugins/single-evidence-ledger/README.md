@@ -32,7 +32,7 @@ flowchart LR
 | **H**, hypothesis | A guess, and what would settle it. Never cited as a fact. | H2: a smaller report size would fix it |
 | **T**, test | The one thing changed, the result if the guess is right, the result if it's wrong. | T4: set the report size to 32; works if H2 is right |
 
-Row IDs are never reused and rows are never deleted: a wrong row gets a new row saying so. One variable per test, because a test that changes two things settles neither. Handoffs and design docs cite row IDs instead of restating facts, so notes can't drift out of date. [`rhino-owl`](../rhino-owl/README.md) writes its findings as rows for this file.
+Row IDs are never reused and rows are never deleted: a wrong row gets a new row saying so. One variable per test, because a test that changes two things settles neither. Handoffs and design docs cite row IDs instead of restating facts, so notes can't drift out of date. [`rhino-owl`](../rhino-owl/README.md) writes its findings as rows for this file and holds the clean-room rules for learning from code you can't copy.
 
 ## Files it writes
 

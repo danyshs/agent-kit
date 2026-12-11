@@ -1,5 +1,6 @@
 ---
 name: rhino-owl
+version: "1.0.0"
 description: How to run a Rhino-Owl exploration: the launch sheet format, the launcher's commands, what it checks and doesn't, and where results land. Read before writing a launch sheet.
 ---
 
@@ -111,3 +112,14 @@ prompt; nothing blocks a bare `claude -p`.
 - A capped or crashed Owl exits 1. Its rows so far stand; run `owl` again (a fresh Owl, new cap)
   and it overwrites the results file's Owl entry. `remove` stays refused until one finishes.
 - Owl output, next to the sheet: `proposed-ledger.md` and `rom-evidence/<sheet name>/`.
+
+## Clean-room distillation and rhino exemption
+
+- To learn from another repo, a GPL file, or a decompiled binary, distill, then build blind. Whoever
+  reads it writes only F rows in `FACTS.md` (offsets, flags, sizes, behaviour, each with its source),
+  never code. A fresh agent that hasn't seen it writes the code from the rows it's given, and flags
+  any fact it can't act on without guessing. This applies to private code too. Binary-interface
+  constants cross the same way: as recorded rows a fresh writer reads, never as a header the writer
+  opened.
+- Rhinos are exempt: their code is thrown away with them, so they may read and run anything. Only
+  the Owl's rows survive, and whoever builds from those rows must not have opened a rhino's worktree.

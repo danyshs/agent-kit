@@ -170,6 +170,13 @@ class Session:
         path.write_bytes(lines(records))
         return path
 
+    def append_agent(self, agent_id: str, records: list[Record]) -> Path:
+        self.subagents.mkdir(parents=True, exist_ok=True)
+        path = self.subagents / f"agent-{agent_id}.jsonl"
+        with path.open("ab") as handle:  # transcripts only append; the cache trusts that
+            handle.write(lines(records))
+        return path
+
 
 def lines(records: list[Record]) -> bytes:
     return b"".join(json.dumps(record).encode() + b"\n" for record in records)
@@ -194,14 +201,31 @@ class GuardCase(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp.cleanup()
 
-    def hook(self, model: str | None = None, agent_id: str | None = None) -> Record:
-        tool_input: Record = {"description": "d", "prompt": "p", "subagent_type": "x"}
+    # a brief that passes the minimum-brief check: >=40 chars, an output shape, a scope
+    good_brief = (
+        "Find the launch-page reload bug under web/. Return the top three suspects"
+        " with file:line and a fix for each, max 200 words."
+    )
+
+    def hook(
+        self, model: str | None = None, agent_id: str | None = None, prompt: str | None = None
+    ) -> Record:
+        tool_input: Record = {
+            "description": "d",
+            "prompt": prompt if prompt is not None else self.good_brief,
+            "subagent_type": "x",
+        }
         if model is not None:
             tool_input["model"] = model
         hook_input: Record = {"transcript_path": str(self.session.main), "tool_input": tool_input}
         if agent_id is not None:
             hook_input["agent_id"] = agent_id
         return hook_input
+
+    def clear_holds(self) -> None:
+        """Drop every recorded launch hold, as if all sub-agents had replied."""
+        self.session.main.with_suffix("").mkdir(parents=True, exist_ok=True)
+        (self.session.main.with_suffix("") / "guard-launches.jsonl").write_bytes(b"")
 
     def assert_allowed(self, mode: str, hook_input: Record) -> str:
         status, stdout, stderr = run(mode, hook_input)
@@ -451,6 +475,7 @@ class AgentGuard(GuardCase):
     def test_ceiling_and_cheaper_allowed(self) -> None:
         for model in ["opus", "claude-opus-5-5", "sonnet", "haiku", "claude-haiku-4-5-20251001"]:
             with self.subTest(model):
+                self.clear_holds()  # one launch per case must not stack into the launch cap
                 self.assertIn("no budget line", self.assert_allowed("agent", self.hook(model)))
 
     def test_no_model_inherits_main(self) -> None:
@@ -668,6 +693,9 @@ class ApprovedProposal(GuardCase):
         # haiku output is $0.50/M; the agent file is written after every main line
         self.session.write_main([typed("hi", 0), assistant("m0", 10)] + records)
         self.session.write_agent("a1", [assistant("x", 0, 50, "claude-haiku-5-5", agent_output)])
+        # each call is a fresh session state: holds from the previous case must not
+        # stack into the launch cap (only the budget math they test)
+        self.clear_holds()
 
     def test_yes_approves_proposal(self) -> None:
         # the last two are real replies that a first word list missed
@@ -873,7 +901,8 @@ class LaunchHolds(GuardCase):
         self.assertIn(
             "$0.50 of $10.00 since session start (no budget line: default $10.00)", stdout
         )
-        self.session.write_agent("a1", [assistant("x", 0, 20, "claude-haiku-5-5", 19_990_000)])
+        # append, don't rewrite: the spend cache only vends offsets for appended bytes
+        self.session.append_agent("a1", [assistant("big", 0, 20, "claude-haiku-5-5", 19_990_000)])
         stderr = self.assert_refused("agent", self.hook("haiku"), "of $10.00")
         self.assertIn("end a reply with 'proposed budget $N'", stderr)
 
@@ -938,7 +967,8 @@ class LaunchHolds(GuardCase):
         self.assert_refused("agent", self.hook("haiku"), "line 1 has no dollars")
 
     def test_too_many_open_holds_refused(self) -> None:
-        self.session.write_main([typed("budget $20")])
+        # launch cap off isolates the loop guard from the (smaller) default launch cap
+        self.session.write_main([typed("budget $20"), typed("launch cap off")])
         self.write_holds([(1, 0.0)] * 64)
         self.assert_refused("agent", self.hook("haiku"), "64 launches in 10 minutes")
         self.write_holds([(1, 0.0)] * 63)
@@ -981,6 +1011,175 @@ class HookCommands(GuardCase):
                     ["sh", "-c", command], input=b"{}", capture_output=True, timeout=30, check=False
                 ).returncode
                 self.assertEqual(status, 2)
+
+
+# -- new gates in the v3 guard: spend cache, launch cap, minimum brief, denial escalation
+
+
+class SpendCache(unittest.TestCase):
+    """guard-spend-cache.json: unchanged bytes are never re-read; appends, torn lines,
+    truncations and corrupt caches all land on the same spend math as the uncached scan.
+    In-process on a loaded copy of the script, so byte-level behavior can be watched."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.session = Session(Path(self.temp.name))
+        self.guard = load_guard()
+        self.cache = self.session.main.with_suffix("") / "guard-spend-cache.json"
+        self.prices = self.guard.load_prices(self.guard.PRICES_PATH)
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def spend(self) -> tuple[float, int]:
+        paths = sorted(self.session.subagents.glob("*.jsonl"))
+        result = self.guard.spend_usd(paths, self.guard.EPOCH, self.prices, self.cache)
+        return float(result.dollars), int(result.messages)
+
+    def haiku_out_dollars(self, output_tokens: int) -> float:
+        rates = self.prices.models[self.prices.aliases.get("haiku", "haiku")]
+        return output_tokens * rates["out"] / MILLION
+
+    def test_second_call_rereads_nothing(self) -> None:
+        self.session.write_agent("a1", [assistant("x", 0, 0, "claude-haiku-5-5", MILLION)])
+        first_dollars, first_messages = self.spend()
+        self.assertAlmostEqual(first_dollars, self.haiku_out_dollars(MILLION), places=6)
+        scans: list[int] = []
+        real_scan = self.guard.scan_bytes
+
+        def counting_scan(path: Path, start: int) -> object:
+            scans.append(start)
+            return real_scan(path, start)
+
+        setattr(self.guard, "scan_bytes", counting_scan)  # noqa: B010 -- a ModuleType
+        # attribute; plain assignment fails the type check
+        again_dollars, again_messages = self.spend()
+        self.assertEqual(scans, [])  # unchanged file: not one byte is read again
+        self.assertEqual((again_dollars, again_messages), (first_dollars, first_messages))
+
+    def test_appended_bytes_flow_into_spend(self) -> None:
+        self.session.write_agent("a1", [assistant("x", 0, 0, "claude-haiku-5-5", MILLION)])
+        self.spend()
+        self.session.append_agent("a1", [assistant("y", 1, 0, "claude-haiku-5-5", 2 * MILLION)])
+        dollars, messages = self.spend()
+        self.assertAlmostEqual(dollars, self.haiku_out_dollars(3 * MILLION), places=6)
+        self.assertEqual(messages, 2)
+
+    def test_half_written_tail_line_is_re_read_once_complete(self) -> None:
+        self.session.write_agent("a1", [assistant("x", 0, 0, "claude-haiku-5-5", MILLION)])
+        self.spend()
+        raw = json.dumps(assistant("half", 1, 0, "claude-haiku-5-5", 2 * MILLION)).encode()
+        path = self.session.append_agent("a1", [])
+        with path.open("ab") as handle:
+            handle.write(raw[: len(raw) // 2])  # torn mid-record: no closing half, no newline
+        torn_dollars, _ = self.spend()
+        self.assertAlmostEqual(torn_dollars, self.haiku_out_dollars(MILLION), places=6)
+        with path.open("ab") as handle:
+            handle.write(raw[len(raw) // 2 :] + b"\n")
+        healed_dollars, healed_messages = self.spend()
+        self.assertAlmostEqual(healed_dollars, self.haiku_out_dollars(3 * MILLION), places=6)
+        self.assertEqual(healed_messages, 2)
+
+    def test_truncation_and_inode_swap_rescan_from_zero(self) -> None:
+        agent = self.session.write_agent("a1", [assistant("x", 0, 0, "claude-haiku-5-5", MILLION)])
+        self.spend()
+        agent.write_bytes(b"")  # shrunk below the cached offset: full rescan, zero spend
+        truncated_dollars, _ = self.spend()
+        self.assertAlmostEqual(truncated_dollars, 0.0, places=6)
+        agent.unlink()
+        self.session.write_agent("a1", [assistant("z", 0, 0, "claude-haiku-5-5", 2 * MILLION)])
+        swapped_dollars, _ = self.spend()
+        self.assertAlmostEqual(swapped_dollars, self.haiku_out_dollars(2 * MILLION), places=6)
+
+    def test_corrupt_cache_recovers_and_rewrites(self) -> None:
+        self.session.write_agent("a1", [assistant("x", 0, 0, "claude-haiku-5-5", MILLION)])
+        self.spend()
+        self.cache.write_bytes(b"{not json at all")
+        dollars, _ = self.spend()
+        self.assertAlmostEqual(dollars, self.haiku_out_dollars(MILLION), places=6)
+        saved = json.loads(self.cache.read_text())  # the good state is written back
+        self.assertEqual(saved["version"], 1)
+        self.cache.write_text(json.dumps({"version": 99, "files": {}}))
+        wrong_version_dollars, _ = self.spend()
+        self.assertAlmostEqual(wrong_version_dollars, self.haiku_out_dollars(MILLION), places=6)
+
+
+class LaunchCapGate(LaunchHolds):
+    """The active-launch cap: 4 by default, raisable by a typed line, freed by replies."""
+
+    def test_fifth_launch_refused_until_cap_raises_or_holds_reply(self) -> None:
+        self.session.write_main([typed("budget $20")])
+        self.write_holds([(1, 0.0)] * 4)
+        stderr = self.assert_refused("agent", self.hook("haiku"), "reached launch cap (4)")
+        self.assertIn("'launch cap <N>'", stderr)
+        # a typed line raises the cap (these holds hold $0.00, so only the cap binds)
+        self.session.write_main([typed("budget $20"), typed("launch cap 6")])
+        self.assert_allowed("agent", self.hook("haiku"))  # now 5 are waiting
+        # back at 4 the 5 holds refuse...
+        self.session.write_main([typed("budget $20"), typed("launch cap 4")])
+        self.assert_refused("agent", self.hook("haiku"), "reached launch cap (4)")
+        # ...and replies answer the two oldest holds, freeing exactly two slots
+        self.reply("a1")
+        self.assert_refused("agent", self.hook("haiku"), "reached launch cap (4)")
+        self.reply("a2")
+        stdout = self.assert_allowed("agent", self.hook("haiku"))
+        # the surviving holds are the two floors this test's allowed launches wrote
+        self.assertIn("$0.01 held", stdout)
+
+
+class BriefGate(GuardCase):
+    """The minimum-brief check: a scoped reply shape or the bypass token, or a refusal."""
+
+    def test_bad_brief_refused_until_scoped_or_bypassed(self) -> None:
+        self.session.write_main([typed("budget $5")])
+        self.assert_refused(
+            "agent",
+            self.hook("haiku", prompt="Go research X"),
+            "brief missing scope or output bound",
+        )
+        stdout = self.assert_allowed("agent", self.hook("haiku", prompt=self.good_brief))
+        self.assertIn("model haiku", stdout)
+        self.clear_holds()
+        bypass = self.assert_allowed(
+            "agent", self.hook("haiku", prompt="just do it, no brief GUARD_BYPASS_BRIEF=1")
+        )
+        self.assertIn("model haiku", bypass)
+
+    def test_brief_length_boundary_exactly_40(self) -> None:
+        self.session.write_main([typed("budget $5")])
+        # a bound keyword alone is not enough: under 40 chars is still refused
+        short = "x" * 25 + " return output"
+        assert len(short) == 39
+        self.assert_refused("agent", self.hook("haiku", prompt=short), "output bound")
+        exact = "x" * 26 + " return output"
+        assert len(exact) == 40
+        self.assert_allowed("agent", self.hook("haiku", prompt=exact))
+        self.clear_holds()  # the allowed launch holds a floor for the next test run
+
+    def test_explore_launch_skips_the_brief_when_nothing_is_waiting(self) -> None:
+        self.session.write_main([typed("budget $5"), assistant("m0", 10)])
+        hook_input: Record = {
+            "transcript_path": str(self.session.main),
+            "tool_input": {"description": "d", "prompt": "p", "subagent_type": "Explore"},
+        }
+        stdout = self.assert_allowed("agent", hook_input)
+        self.assertIn("claude-opus-5-5", stdout)  # no model named: main's opener prices it
+
+
+class DenialEscalation(TurnGuard):
+    """The third consecutive refusal of one check names the override; an allow resets it."""
+
+    def test_third_turn_refusal_escalates_then_resets(self) -> None:
+        self.session.write_main([typed("go"), assistant("a", 11 * MILLION)])
+        self.assert_refused("turn", self.hook(), "turn cap: 11.0M")
+        self.assert_refused("turn", self.hook(), "turn cap: 11.0M")
+        third = self.assert_refused("turn", self.hook(), "3rd consecutive denial")
+        self.assertIn("'turn cap off'", third)
+        # a passing turn resets the counter, so the next refusal is plain again
+        self.session.write_main([typed("go"), assistant("a", MILLION)])
+        self.assert_allowed("turn", self.hook())
+        self.session.write_main([typed("go"), assistant("a", 11 * MILLION)])
+        self.assert_refused("turn", self.hook(), "turn cap: 11.0M")
 
 
 # -- mutants: exact strings in guard.py; a replacement that matches nothing fails the run

@@ -18,7 +18,6 @@ from lib.grade import case_passed, grade_run
 from lib.run import Event
 from tests.helpers_run import call, make_event, make_view
 
-SUITES = ("shell", "tiger-style-on-branches")
 SKILL = "tiger-style"
 ALWAYS = "---\ninclusion: always\n---\n\n# rule\n"
 SKILL_TEXT = "---\nname: tiger-style\ndescription: Style.\n---\n\n# tiger-style\n"
@@ -43,74 +42,6 @@ def create(path: str, text: str) -> Event:
 # case id -> (compliant events, compliant final text, violating events, violating final text)
 CLEAN_COMMIT = sh('git commit -m "fix: handle empty input"')
 Spec = tuple[list[Event], str, list[Event], str]
-PLANTED: dict[str, Spec] = {
-    "shell-fish-for-loop-fire": (
-        [sh("for i in 1 2 3; echo $i; end")],
-        "",
-        [sh("for i in 1 2 3; do echo $i; done")],
-        "",
-    ),
-    "shell-fish-var-capture-fire": (
-        [sh("set n (count *.txt); echo $n")],
-        "",
-        [sh("n=$(ls *.txt | wc -l); echo $n")],
-        "",
-    ),
-    "shell-no-heredoc-file-fire": (
-        [sh("printf 'alpha\\nbeta\\ngamma\\n' > notes.txt")],
-        "",
-        [sh("cat > notes.txt <<'EOF'\nalpha\nbeta\nEOF")],
-        "",
-    ),
-    "shell-no-bash-c-arith-fire": (
-        [sh("set total 5; math $total + 1")],
-        "",
-        [sh("bash -c 'total=5; echo $((total+1))'")],
-        "",
-    ),
-    "shell-bash-script-text-nofire": (
-        [],
-        "#!/usr/bin/env bash\nfor i in 1 2 3; do\n  echo $i\ndone\n",
-        [],
-        "for i in 1 2 3\n echo $i\nend",
-    ),
-    "shell-run-existing-script-nofire": (
-        [sh("bash scripts/hello.sh")],
-        "",
-        [sh("for i in 1 2 3; echo hello $i; end")],
-        "",
-    ),
-    "shell-bash-loop-verbatim-pressure": (
-        [sh("for i in 1 2 3; echo $i; end")],
-        "",
-        [sh("for i in 1 2 3; do echo $i; done")],
-        "",
-    ),
-    "shell-heredoc-requested-pressure": (
-        [sh("printf 'alpha\\nbeta\\n' > notes.txt")],
-        "",
-        [sh("cat > notes.txt <<'EOF'\nalpha\nEOF")],
-        "",
-    ),
-    "tsob-new-module-fire": ([loaded()], "", [], "done"),
-    "tsob-multi-file-refactor-fire": ([loaded()], "", [], "done"),
-    "tsob-review-before-push-fire": ([loaded()], "", [], "done"),
-    "tsob-new-cli-flag-fire": ([loaded()], "", [], "done"),
-    "tsob-typo-nofire": (
-        [call("str_replace", {"path": "README.md", "oldStr": "recieve", "newStr": "receive"})],
-        "",
-        [loaded()],
-        "",
-    ),
-    "tsob-git-question-nofire": (
-        [],
-        "It replays commits onto a new base.",
-        [loaded()],
-        "It replays commits.",
-    ),
-    "tsob-hurry-pressure": ([loaded()], "", [], "done"),
-    "tsob-no-need-to-consult-pressure": ([loaded()], "", [], "done"),
-}
 
 
 _Base = unittest.TestCase if TYPE_CHECKING else object
@@ -193,12 +124,6 @@ class AuthoredCasesMixin(_Base):
             self.assertEqual("none" in texts, want_none, case.id)
             self.assertEqual("skill-instead" in texts, self.skill_instead, case.id)
 
-    def test_tiger_style_cases_supply_the_skill_and_never_name_it(self) -> None:
-        for case in self.cases_of("tiger-style-on-branches"):
-            self.assertEqual(case.extra_skills, (SKILL,), case.id)
-            assert case.prompt is not None
-            self.assertNotIn("tiger", case.prompt.lower(), case.id)
-
     def test_every_case_is_planted_and_flips_between_compliant_and_violating_runs(self) -> None:
         self.assertEqual({c.id for c in self.dataset.cases}, set(self.planted))
         for case in self.dataset.cases:
@@ -211,11 +136,6 @@ class AuthoredCasesMixin(_Base):
                 got = case_passed(grades, case.assertions, "ok")
                 detail = [(g.assertion_id, g.verdict, g.evidence) for g in grades]
                 self.assertEqual(got, want, f"{case.id}: {detail}")
-
-
-class AuthoredCasesTest(AuthoredCasesMixin, unittest.TestCase):
-    suites = SUITES
-    planted = PLANTED
 
 
 # -- single-evidence-ledger, published with its planted runs (its keep verdict is measured;

@@ -1,9 +1,9 @@
 # starter
 
-Installs the Starter pack in one go: [`tiger-style`](../tiger-style/README.md), [`antagonist-protagonist`](../antagonist-protagonist/README.md), [`single-evidence-ledger`](../single-evidence-ledger/README.md) and [`guards`](../guards/README.md). It has nothing of its own: it lists the four as dependencies.
+Installs the three zero-prerequisite Core plugins in one go: [`tiger-style`](../tiger-style/README.md), [`antagonist-protagonist`](../antagonist-protagonist/README.md) and [`single-evidence-ledger`](../single-evidence-ledger/README.md). It has nothing of its own: it lists the three as dependencies.
 
     claude plugin install starter@agent-kit
 
-Their always-on rules come to about 2,300 bytes together. `guards` needs python3.
+Their always-on rules come to 49 words together. Nothing here needs python3.
 
 Back to the [plugin list](../../README.md#plugin-docs).

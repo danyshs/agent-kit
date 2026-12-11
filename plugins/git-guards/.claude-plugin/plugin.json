@@ -1,0 +1,9 @@
+{
+  "name": "git-guards",
+  "version": "0.1.0",
+  "description": "Hooks that catch git pushes you didn't review and bare gh pr lookups in fork clones that silently resolve against the wrong repo.",
+  "author": {
+    "name": "danyshs"
+  },
+  "license": "Apache-2.0"
+}

@@ -41,6 +41,8 @@ jobs:
         run: ./lint.sh
       - name: Guard tests
         run: python3 -I plugins/guards/tests/test_guard.py
+      - name: Git-guards tests
+        run: python3 -I plugins/git-guards/tests/test_git_guard.py
       - name: Evals
         run: tools/evals/bin/check
       - name: Trajectory
@@ -71,6 +73,8 @@ jobs:
           cp -R plugins/tiger-style/skills/tiger-style ~/.kiro/skills/
       - name: Guard tests
         run: python3 -I plugins/guards/tests/test_guard.py
+      - name: Git-guards tests
+        run: python3 -I plugins/git-guards/tests/test_git_guard.py
       - name: Evals
         run: tools/evals/bin/check
       - name: Trajectory

@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
 """PreToolUse guards for Claude Code.
 
-guard.py agent  -> on Agent calls: model ceiling, then the user's budget (typed, or a
-                   proposal the user approved, else a $10 default). Each allowed launch
-                   holds its floor in <session>/guard-launches.jsonl until its sub-agent
-                   replies, so launches in one message can't all pass on the same spend.
+guard.py agent  -> on Agent calls: model ceiling, a minimum brief, the parallel launch
+                   cap, then the user's budget (typed, or a proposal the user approved,
+                   else a $10 default). Each allowed launch holds its floor in
+                   <session>/guard-launches.jsonl until its sub-agent replies, so
+                   launches in one message can't all pass on the same spend. Sub-agent
+                   transcripts are counted through <session>/guard-spend-cache.json,
+                   which remembers per-file byte offsets so unchanged bytes are never
+                   re-read or re-parsed on the next launch.
 guard.py turn   -> on every main-agent call: the turn cap (10M tokens by default).
+
+A refusal is counted in <session>/guard-denials.json per check; the third consecutive
+refusal of the same check says so and names the override. Any check that passes resets
+its counter. A corrupted state file resets to empty rather than masking the refusal.
 
 Exit 0 allows, exit 2 refuses with one stderr line. The hooks.json wrapper turns any
 other status into 2. A crash refuses an Agent launch but lets other tool calls through.
@@ -54,6 +62,18 @@ APPROVAL_CHARS_MAX = 120  # real approvals are a few words
 PROPOSAL_DOLLARS_MAX = 20.0  # over this the user types the line; a "yes" is too cheap for it
 DEFAULT_BUDGET_DOLLARS = 10.0  # no line and no approval still stops a runaway fan-out
 LEDGER_NAME = "guard-launches.jsonl"
+CACHE_NAME = "guard-spend-cache.json"
+CACHE_VERSION = 1
+DENIALS_NAME = "guard-denials.json"
+DENIAL_KEYS = ("agent:brief", "agent:launch_cap", "agent:budget", "turn:cap")
+DENIALS_ESCALATE_AFTER = 3  # the third consecutive refusal of one check names the override
+BRIEF_CHARS_MIN = 40
+BRIEF_BOUND_PATTERN = re.compile(
+    r"\b(return|output|format|limit|max|rounds?|words?|lines?|scope|files?)\b", re.IGNORECASE
+)
+BRIEF_BYPASS_TOKEN = "GUARD_BYPASS_BRIEF=1"  # typed in the launch prompt to skip the brief check
+LAUNCH_CAP_DEFAULT = 4
+LAUNCH_CAP_PATTERN = re.compile(r"launch\s+cap\s+(\d{1,2}|off)", re.IGNORECASE)
 HOLD_SECONDS_MAX = 600  # a hold no reply has answered by then was a launch that never ran
 HOLDS_MAX = 64  # more launches than this in HOLD_SECONDS_MAX is a loop, not a fan-out
 LOCK_TRIES_MAX = 100
@@ -348,14 +368,23 @@ def run_turn(hook_input: Record) -> str:
     records = read_back(path, checked_size(path, MAIN_BYTES_MAX))
     cap = turn_cap(records)
     if cap is None:
+        denial_clear(path, "turn:cap")
         return ""
     tokens = turn_tokens(records)
-    if tokens > cap:
+    if tokens <= cap:
+        denial_clear(path, "turn:cap")
+        return ""
+    refusals = denial_bump(path, "turn:cap")
+    if refusals >= DENIALS_ESCALATE_AFTER:
         raise Refusal(
-            f"turn cap: {tokens / TOKENS_PER_MILLION:.1f}M of {cap // TOKENS_PER_MILLION}M"
-            f" tokens this turn; fix: user replies, or types 'turn cap <bigger>M'"
+            f"turn cap (3rd consecutive denial): {tokens / TOKENS_PER_MILLION:.1f}M of"
+            f" {cap // TOKENS_PER_MILLION}M tokens this turn; fix: stop calling tools; user"
+            " replies to start a new turn or types 'turn cap off'"
         )
-    return ""
+    raise Refusal(
+        f"turn cap: {tokens / TOKENS_PER_MILLION:.1f}M of {cap // TOKENS_PER_MILLION}M"
+        f" tokens this turn; fix: user replies, or types 'turn cap <bigger>M'"
+    )
 
 
 # -- prices
@@ -617,7 +646,302 @@ class Spend:
     first_replies: tuple[datetime.datetime, ...] = ()  # one per sub-agent that has replied
 
 
-def spend_usd(paths: list[Path], since: datetime.datetime, prices: Prices) -> Spend:
+# -- spend cache: <session>/guard-spend-cache.json remembers a byte offset per transcript,
+# -- so an unchanged sub-agent file is counted from cache without reading its bytes again
+
+
+def iso(stamp: datetime.datetime) -> str:
+    return stamp.astimezone(datetime.timezone.utc).isoformat()
+
+
+def parse_iso(value: object) -> datetime.datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        zoned = value[:-1] + "+00:00" if value.endswith("Z") else value
+        stamp = datetime.datetime.fromisoformat(zoned)
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo is not None else None
+
+
+@dataclass
+class StampUsage:
+    """One assistant message's largest token row, stamped with when it was written."""
+
+    stamp: datetime.datetime
+    model: str
+    input_tokens: int
+    cache_write_5m_tokens: int
+    cache_write_1h_tokens: int
+    cache_read_tokens: int
+    output_tokens: int
+
+    def merge(self, other: StampUsage) -> None:
+        """dedup_usage's max-merge, applied when a message id repeats."""
+        self.input_tokens = max(self.input_tokens, other.input_tokens)
+        self.cache_write_5m_tokens = max(self.cache_write_5m_tokens, other.cache_write_5m_tokens)
+        self.cache_write_1h_tokens = max(self.cache_write_1h_tokens, other.cache_write_1h_tokens)
+        self.cache_read_tokens = max(self.cache_read_tokens, other.cache_read_tokens)
+        self.output_tokens = max(self.output_tokens, other.output_tokens)
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "ts": iso(self.stamp),
+            "model": self.model,
+            "in": self.input_tokens,
+            "cw5m": self.cache_write_5m_tokens,
+            "cw1h": self.cache_write_1h_tokens,
+            "cr": self.cache_read_tokens,
+            "out": self.output_tokens,
+        }
+
+
+def usage_of_row(row: object) -> StampUsage | None:
+    """A StampUsage from a cache row, or None when the row is not one this file writes."""
+    record = as_object(row)
+    if record is None:
+        return None
+    stamp = parse_iso(record.get("ts"))
+    model = record.get("model")
+    if stamp is None or not isinstance(model, str):
+        return None
+    for name in ("in", "cw5m", "cw1h", "cr", "out"):
+        value = record.get(name)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return None
+    return StampUsage(
+        stamp=stamp,
+        model=model,
+        input_tokens=count(record.get("in")),
+        cache_write_5m_tokens=count(record.get("cw5m")),
+        cache_write_1h_tokens=count(record.get("cw1h")),
+        cache_read_tokens=count(record.get("cr")),
+        output_tokens=count(record.get("out")),
+    )
+
+
+@dataclass
+class FileEntry:
+    """The cache's row for one sub-agent transcript: where reading stopped, and the
+    messages seen so far."""
+
+    inode: int
+    offset: int
+    first_reply_iso: str | None
+    rows: dict[str, StampUsage]
+
+    @property
+    def first_reply(self) -> datetime.datetime | None:
+        return parse_iso(self.first_reply_iso)
+
+    def to_json(self) -> dict[str, object]:
+        return {
+            "inode": self.inode,
+            "offset": self.offset,
+            "first_reply_iso": self.first_reply_iso,
+            "usages": {key: row.to_json() for key, row in self.rows.items()},
+        }
+
+
+def cache_key(session_dir: Path, path: Path) -> str:
+    """The sub-path under the session dir, like 'subagents/agent-abc.jsonl'."""
+    return path.relative_to(session_dir).as_posix()
+
+
+def previous_entry(cache: dict[str, object], key: str) -> FileEntry | None:
+    """The cached row for one file, or None when it is absent or not a row we wrote."""
+    files = as_object(cache.get("files"))
+    row = None if files is None else as_object(files.get(key))
+    if row is None:
+        return None
+    inode, offset = row.get("inode"), row.get("offset")
+    for value in (inode, offset):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return None
+    rows = as_object(row.get("usages"))
+    if rows is None:
+        return None
+    stamped: dict[str, StampUsage] = {}
+    for message_id, usage_row in rows.items():
+        usage = usage_of_row(usage_row)
+        if usage is None:
+            return None  # one bad row indicts the whole entry: rescan, never guess
+        stamped[message_id] = usage
+    reply_iso = row.get("first_reply_iso")
+    return FileEntry(
+        inode=cast(int, inode),
+        offset=cast(int, offset),
+        first_reply_iso=reply_iso if isinstance(reply_iso, str) else None,
+        rows=stamped,
+    )
+
+
+def scan_bytes(path: Path, start: int) -> tuple[list[Record], int]:
+    """Assistant records from start up to the last complete line. A half-written trailing
+    line stays unscanned, so the next call re-reads it. All scanned lines are complete
+    by construction, so a broken one is an error, exactly as in the uncached scan."""
+    size_bytes = path.stat().st_size
+    if start >= size_bytes:
+        return [], start
+    with path.open("rb") as handle:
+        handle.seek(start)
+        data = handle.read(size_bytes - start)
+    assert len(data) == size_bytes - start, (start, size_bytes)
+    end = data.rfind(b"\n")
+    if end < 0:
+        return [], start
+    records: list[Record] = []
+    for raw in data[:end].split(b"\n"):
+        if not raw:
+            continue
+        record = parse_line(raw, False)
+        if record is not None:
+            records.append(record)
+    return records, start + end + 1
+
+
+def cached_entry(path: Path, key: str, cache: dict[str, object]) -> FileEntry:
+    """The file's entry brought up to date. A missing, corrupt, inode-swapped or
+    truncated cache row rescans the file from byte zero."""
+    stat = path.stat()
+    assert stat.st_size >= 0, stat
+    previous = previous_entry(cache, key)
+    if previous is not None and previous.inode == stat.st_ino and previous.offset <= stat.st_size:
+        entry: FileEntry = previous
+    else:
+        entry = FileEntry(stat.st_ino, 0, None, {})
+    if entry.offset >= stat.st_size:
+        pass  # nothing new: the cached rows are the scan, and no byte is read twice
+    else:
+        # the min() covers a transcript that shrank to above the old offset: rescan
+        # from where the file now ends, so bad rows never survive a truncation
+        start = min(entry.offset, stat.st_size)
+        records, entry.offset = scan_bytes(path, start)
+        assert entry.offset <= stat.st_size, (entry.offset, stat.st_size)
+        first = entry.first_reply
+        for record in records:
+            # api-request-blob lines mention "assistant" and carry no timestamp
+            if record.get("type") != "assistant":
+                continue
+            stamp = timestamp_of(record)
+            first = stamp if first is None else min(first, stamp)
+            usage = usage_of(record)
+            message_id = field(record, "message", "id")
+            if usage is None or not isinstance(message_id, str):
+                continue
+            row = StampUsage(
+                stamp,
+                usage.model,
+                usage.input_tokens,
+                usage.cache_write_5m_tokens,
+                usage.cache_write_1h_tokens,
+                usage.cache_read_tokens,
+                usage.output_tokens,
+            )
+            seen = entry.rows.get(message_id)
+            if seen is None:
+                entry.rows[message_id] = row
+            else:
+                seen.merge(row)
+        if first is not None:
+            entry.first_reply_iso = iso(first)
+        entry.inode = stat.st_ino
+    files = cast("dict[str, object]", cache["files"])
+    files[key] = entry.to_json()
+    return entry
+
+
+def load_cache(path: Path) -> dict[str, object]:
+    """The whole cache; a corrupt or wrong-version file resets to empty, never masks math."""
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"version": CACHE_VERSION, "files": {}}
+    files = as_object(field(data, "files"))
+    if field(data, "version") != CACHE_VERSION or files is None:
+        return {"version": CACHE_VERSION, "files": {}}
+    return {"version": CACHE_VERSION, "files": files}
+
+
+def save_cache(path: Path, cache: dict[str, object]) -> None:
+    """In-place rewrite under the cache's own lock, the same crash story as the holds
+    ledger: a torn write parses as corrupt next call and costs one full rescan."""
+    files = cast("dict[str, object]", cache["files"])
+    assert files is not None, cache
+    with locked(path) as handle:
+        handle.seek(0)
+        handle.truncate()
+        handle.write(
+            json.dumps({"version": CACHE_VERSION, "files": files}, separators=(",", ":")).encode()
+            + b"\n"
+        )
+        handle.flush()
+
+
+def spend_usd(
+    paths: list[Path], since: datetime.datetime, prices: Prices, cache_path: Path | None = None
+) -> Spend:
+    """Dollars spent since `since`, plus one reply stamp per sub-agent that has replied.
+
+    A row's stamp is its message's earliest line, so a message that somehow straddles
+    `since` is missed rather than double-counted; transcripts append whole messages."""
+    if cache_path is None:
+        return scanned_spend(paths, since, prices)
+    cache = load_cache(cache_path)
+    session_dir = cache_path.parent  # cache_path lives at the session dir's root
+    entries = [cached_entry(path, cache_key(session_dir, path), cache) for path in paths]
+    try:
+        save_cache(cache_path, cache)
+    except (OSError, Refusal) as error:
+        print(f"guard: note: spend cache not saved ({error}); spend still counted", file=sys.stderr)
+    first_replies: list[datetime.datetime] = []
+    for path, entry in zip(paths, entries):
+        first = entry.first_reply
+        if first is not None and path.parent.name == "subagents":  # rhinos never hold
+            first_replies.append(first)
+    # message ids are unique per sub-agent; merge cross-file by id anyway, as the
+    # uncached scan did over its joined record list
+    joined: dict[str, StampUsage] = {}
+    for entry in entries:
+        for message_id, usage in entry.rows.items():
+            seen = joined.get(message_id)
+            if seen is None:
+                joined[message_id] = StampUsage(
+                    usage.stamp,
+                    usage.model,
+                    usage.input_tokens,
+                    usage.cache_write_5m_tokens,
+                    usage.cache_write_1h_tokens,
+                    usage.cache_read_tokens,
+                    usage.output_tokens,
+                )
+            else:
+                seen.merge(usage)
+    dollars = 0.0
+    unpriced = 0
+    messages = 0
+    for usage in joined.values():
+        if usage.stamp < since:
+            continue
+        messages += 1
+        rates = prices.models.get(usage.model)
+        if rates is None:
+            rates = prices.models[prices.ceiling]  # unknown ids are priced high, never refused
+            unpriced += 1
+        dollars += (
+            usage.input_tokens * rates["in"]
+            + usage.cache_write_5m_tokens * rates["cw5m"]
+            + usage.cache_write_1h_tokens * rates["cw1h"]
+            + usage.cache_read_tokens * rates["cr"]
+            + usage.output_tokens * rates["out"]
+        ) / TOKENS_PER_MILLION
+    assert dollars >= 0, dollars
+    return Spend(dollars, len(paths), messages, unpriced, tuple(sorted(first_replies)))
+
+
+def scanned_spend(paths: list[Path], since: datetime.datetime, prices: Prices) -> Spend:
+    """The uncached fall-back: parse every transcript from byte zero."""
     records: list[Record] = []
     first_replies: list[datetime.datetime] = []
     for path in paths:
@@ -636,9 +960,9 @@ def spend_usd(paths: list[Path], since: datetime.datetime, prices: Prices) -> Sp
                 records.append(record)
         if first is not None and path.parent.name == "subagents":  # rhinos never hold
             first_replies.append(first)
+    usages = dedup_usage(records)
     dollars = 0.0
     unpriced = 0
-    usages = dedup_usage(records)
     for usage in usages.values():
         rates = prices.models.get(usage.model)
         if rates is None:
@@ -653,6 +977,70 @@ def spend_usd(paths: list[Path], since: datetime.datetime, prices: Prices) -> Sp
         ) / TOKENS_PER_MILLION
     assert dollars >= 0, dollars
     return Spend(dollars, len(paths), len(usages), unpriced, tuple(sorted(first_replies)))
+
+
+# -- denials: third consecutive refusal of one check says so and names the override
+
+
+def denial_counts(handle: BinaryIO, path: Path) -> dict[str, int]:
+    """Counts keyed by check; a corrupt file reads as empty (the refusal still stands)."""
+    handle.seek(0)
+    data = handle.read(BLOCK_BYTES + 1)
+    counts: dict[str, int] = {}
+    if not data:
+        return counts  # the lock created the file a moment ago; empty means zero
+    try:
+        if len(data) > BLOCK_BYTES:
+            raise ValueError("over 1 MB")
+        loaded: object = json.loads(data)
+        rows = as_object(field(loaded, "counts"))
+        if rows is None:
+            raise ValueError("counts missing")
+        for key in DENIAL_KEYS:
+            value = rows.get(key)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"count {key} is not a count")
+            counts[key] = value
+    except (ValueError, TypeError) as error:
+        print(f"guard: note: {path} unreadable ({error}); counts reset", file=sys.stderr)
+    return counts
+
+
+def write_counts(handle: BinaryIO, counts: dict[str, int]) -> None:
+    record = {"version": CACHE_VERSION, "counts": {key: counts[key] for key in DENIAL_KEYS}}
+    handle.seek(0)
+    handle.truncate()
+    handle.write(json.dumps(record).encode() + b"\n")
+    handle.flush()
+
+
+def denial_bump(main_path: Path, key: str) -> int:
+    """Count a refusal of one check; the caller shows the escalated text at 3 or more."""
+    assert key in DENIAL_KEYS, key
+    path = main_path.with_suffix("") / DENIALS_NAME
+    with locked(path) as handle:
+        counts = denial_counts(handle, path)
+        for known in DENIAL_KEYS:
+            counts.setdefault(known, 0)  # a hand-shortened file normalizes, not corrupts
+        counts[key] += 1
+        write_counts(handle, counts)
+        value = counts[key]
+    return value
+
+
+def denial_clear(main_path: Path, key: str) -> None:
+    """A passed check resets its counter; a write failure only risks one extra refusal."""
+    assert key in DENIAL_KEYS, key
+    path = main_path.with_suffix("") / DENIALS_NAME
+    try:
+        with locked(path) as handle:
+            counts = denial_counts(handle, path)
+            if counts.get(key, 0) == 0:
+                return
+            counts[key] = 0
+            write_counts(handle, counts)
+    except (OSError, Refusal) as error:
+        print(f"guard: note: {path} not cleared ({error})", file=sys.stderr)
 
 
 # -- launch holds: launches in one message all read the spend from before any of them ran
@@ -710,9 +1098,92 @@ def open_holds(holds: list[Hold], replies: tuple[datetime.datetime, ...]) -> lis
     return waiting
 
 
-def hold_launch(main_path: Path, spend: Spend, floor: float, budget: Budget) -> float:
-    """Refuse when spend, open holds and this floor pass the budget; else hold the floor.
-    Returns the dollars other launches hold."""
+def launch_cap_of(main_path: Path) -> int | None:
+    """Active-launch cap from the newest typed 'launch cap <N>' or 'launch cap off' line;
+    None = off. A typed 0 is treated as 1: a cap of zero would refuse even the first
+    launch of a fresh session, which no one typing the line wants. Larger values clamp
+    to HOLDS_MAX, which refuses by loop-guard anyway."""
+    size_bytes = checked_size(main_path, MAIN_BYTES_MAX)
+    for index, raw in enumerate(lines_reversed(main_path, size_bytes)):
+        if b'"human"' not in raw:
+            continue
+        record = parse_line(raw, index == 0)
+        text = None if record is None else typed_text(record)
+        if text is None:
+            continue
+        match = LAUNCH_CAP_PATTERN.fullmatch(first_line(text))
+        if match is None:
+            continue
+        value = match.group(1).lower()
+        return None if value == "off" else max(1, min(int(value), HOLDS_MAX))
+    return LAUNCH_CAP_DEFAULT
+
+
+def brief_refusal(refusals: int) -> Refusal:
+    if refusals >= DENIALS_ESCALATE_AFTER:
+        return Refusal(
+            "refused (3rd consecutive denial): sub-agent brief still missing scope or"
+            " output bound; fix: add scope + output format, or include"
+            f" {BRIEF_BYPASS_TOKEN} in the launch prompt to override intentionally"
+        )
+    return Refusal(
+        "refused: sub-agent brief missing scope or output bound; fix: state the objective"
+        " (>=40 chars) and an explicit output format, scope, or round/word limit"
+    )
+
+
+def check_brief(main_path: Path, prompt: str | None, subagent_type: object, waiting: int) -> None:
+    """A launch needs a real brief, unless the prompt carries the bypass token or it is a
+    scoped Explore launch with nothing else outstanding."""
+    if prompt is not None and BRIEF_BYPASS_TOKEN in prompt:
+        denial_clear(main_path, "agent:brief")
+        return
+    if subagent_type == "Explore" and waiting == 0:
+        denial_clear(main_path, "agent:brief")
+        return
+    ok = (
+        prompt is not None
+        and len(prompt.strip()) >= BRIEF_CHARS_MIN
+        and BRIEF_BOUND_PATTERN.search(prompt) is not None
+    )
+    if ok:
+        denial_clear(main_path, "agent:brief")
+        return
+    raise brief_refusal(denial_bump(main_path, "agent:brief"))
+
+
+def check_launch_cap(main_path: Path, launch_cap: int | None, waiting: list[Hold]) -> None:
+    if launch_cap is None:  # 'launch cap off'
+        denial_clear(main_path, "agent:launch_cap")
+        return
+    if len(waiting) < launch_cap:
+        denial_clear(main_path, "agent:launch_cap")
+        return
+    refusals = denial_bump(main_path, "agent:launch_cap")
+    cap = f"{launch_cap}" if launch_cap != HOLDS_MAX else f"{HOLDS_MAX} (the max)"
+    if refusals >= DENIALS_ESCALATE_AFTER:
+        raise Refusal(
+            f"refused (3rd consecutive denial): {len(waiting)} active launches at cap"
+            f" ({cap}); fix: wait for replies, or user types 'launch cap <N>' or"
+            " 'launch cap off' to override"
+        )
+    raise Refusal(
+        f"refused: {len(waiting)} active sub-agent launches reached launch cap"
+        f" ({cap}); fix: wait for open sub-agents to finish, or user types 'launch cap <N>'"
+    )
+
+
+def hold_launch(
+    main_path: Path,
+    spend: Spend,
+    floor: float,
+    budget: Budget,
+    prompt: str | None,
+    subagent_type: object,
+    launch_cap: int | None,
+) -> float:
+    """Refuse on brief, launch cap, or budget; else hold this launch's floor. Returns
+    the dollars other launches hold."""
     assert budget.dollars is not None and budget.since is not None, budget
     path = main_path.with_suffix("") / LEDGER_NAME
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -723,13 +1194,23 @@ def hold_launch(main_path: Path, spend: Spend, floor: float, budget: Budget) -> 
             if (now - hold.at).total_seconds() < HOLD_SECONDS_MAX
         ]
         waiting = open_holds(recent, spend.first_replies)
-        held = sum(hold.dollars for hold in waiting if hold.at >= budget.since)
         if len(waiting) >= HOLDS_MAX:
             raise Refusal(
                 f"refused: {len(waiting)} launches in {HOLD_SECONDS_MAX // 60} minutes with no"
                 f" reply yet; fix: wait for them, or delete {path}"
             )
+        check_brief(main_path, prompt, subagent_type, len(waiting))
+        check_launch_cap(main_path, launch_cap, waiting)
+        held = sum(hold.dollars for hold in waiting if hold.at >= budget.since)
         if spend.dollars + held + floor > budget.dollars:
+            refusals = denial_bump(main_path, "agent:budget")
+            if refusals >= DENIALS_ESCALATE_AFTER:
+                raise Refusal(
+                    f"refused (3rd consecutive denial): spend ${spend.dollars:.2f} +"
+                    f" ${held:.2f} held + ${floor:.2f} floor exceeds ${budget.dollars:.2f};"
+                    " fix: stop calling tools and ask the user to type 'budget $N' or"
+                    " 'budget off'"
+                )
             fix = (
                 "end a reply with 'proposed budget $N' for the user to approve, or the user"
                 " types 'budget $N'"
@@ -741,6 +1222,7 @@ def hold_launch(main_path: Path, spend: Spend, floor: float, budget: Budget) -> 
                 f" replying + launch floor ${floor:.2f} is over the budget; spent"
                 f" ${spend.dollars:.2f} of ${budget.dollars:.2f}; fix: {fix}"
             )
+        denial_clear(main_path, "agent:budget")
         kept = [*waiting, Hold(now, floor)]
         handle.seek(0)
         handle.truncate()
@@ -760,6 +1242,8 @@ def run_agent(hook_input: Record) -> str:
     model = resolve_model(hook_input, main_path)
     launch = rates_for_launch(model, prices)
     check_ceiling(model, launch.rates, prices)
+    prompt = field(hook_input, "tool_input", "prompt")
+    subagent_type = field(hook_input, "tool_input", "subagent_type")
     note = f"model {model}" + ("" if launch.priced else " (unpriced, family rates)")
     budget = budget_line(main_path)
     if budget.ignored:  # say so, or the user thinks their "yes" raised the cap
@@ -772,10 +1256,23 @@ def run_agent(hook_input: Record) -> str:
     if budget.dollars is None or budget.since is None:
         budget = Budget(DEFAULT_BUDGET_DOLLARS, False, EPOCH, default=True)
     assert budget.since is not None, budget
-    spend = spend_usd(subagent_files(main_path), budget.since, prices)
+    spend = spend_usd(
+        subagent_files(main_path),
+        budget.since,
+        prices,
+        main_path.with_suffix("") / CACHE_NAME,
+    )
     floor = floor_usd(launch.rates, prices)
     try:
-        held = hold_launch(main_path, spend, floor, budget)
+        held = hold_launch(
+            main_path,
+            spend,
+            floor,
+            budget,
+            prompt if isinstance(prompt, str) else None,
+            subagent_type,
+            launch_cap_of(main_path),
+        )
     except Refusal as refusal:
         raise Refusal(f"{refusal}; {note}") from refusal
     if budget.default:

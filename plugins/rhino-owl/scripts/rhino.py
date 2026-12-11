@@ -32,7 +32,20 @@ from types import ModuleType
 from typing import cast
 
 HERE = Path(__file__).resolve().parent
-GUARD_PATH = HERE / "guard.py"  # a copy of the guards plugin's, to share its budget rules
+
+
+def _resolve_guard_path() -> Path:
+    """The guards plugin's copy when this tree has it, else the synced local copy."""
+    override = os.environ.get("AGENT_KIT_GUARD_PATH")
+    if override:
+        return Path(override)
+    sibling = HERE.parents[2] / "guards" / "scripts" / "guard.py"
+    if sibling.is_file():
+        return sibling
+    return HERE / "guard.py"  # a synced copy of the guards plugin's, for standalone checkouts
+
+
+GUARD_PATH = _resolve_guard_path()
 OWL_BRIEF_PATH = HERE.parent / "brief" / "owl-brief.md"
 RHINOS_MAX = 4  # same as the 4-launches-per-message rule
 CAP_USD_MIN = 0.50  # a headless sonnet start costs ~$0.18 before any work (measured)

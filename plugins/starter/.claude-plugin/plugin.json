@@ -1,7 +1,7 @@
 {
   "name": "starter",
-  "version": "0.3.0",
-  "description": "Installs the Starter pack in one go: tiger-style, antagonist-protagonist, single-evidence-ledger and guards.",
+  "version": "0.4.0",
+  "description": "Installs the three zero-prerequisite Core plugins in one go: tiger-style, antagonist-protagonist and single-evidence-ledger.",
   "author": {
     "name": "danyshs"
   },
@@ -9,7 +9,6 @@
   "dependencies": [
     "tiger-style",
     "antagonist-protagonist",
-    "single-evidence-ledger",
-    "guards"
+    "single-evidence-ledger"
   ]
 }

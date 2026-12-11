@@ -1,4 +1,5 @@
 ---
+version: "1.0.0"
 name: meaning-before-mechanism
 description: The six rules for proposing a fix to a codebase you don't own: the invariant from source, command or record, an assert is intent, the maintainer's first objection, green is not right, and the killer question. Read before writing or sending any patch to a project with its own maintainers.
 ---

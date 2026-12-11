@@ -23,6 +23,17 @@ compliant — avoid an only-negatives report.
    `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`,
    `uv run pytest -q`; fish: `fish_indent --check`, `fish --no-execute`, `--test`.
 
+## Lens selection (run after Step 1 scope, before walking P1-P3)
+
+Always run **P0 Spec conformance** (and **P0 PR-comment conformance** if a PR is open). For P1-P3, activate **only** the bug-class lenses that match the diff, and skip inapplicable sections rather than manufacturing nitpicks on clean code:
+
+- **Boundaries & limits lens:** activate if the diff introduces loops, parsing, file/network reads, caches, or collections.
+- **Error handling & invariants lens:** activate if the diff catches errors, checks return codes, casts types, or adds public entrypoints.
+- **Concurrency & state lens:** activate if the diff touches locks, threads, async tasks, shared files, or multi-step persistence.
+- **Security & untrusted input lens:** activate if the diff reads external input, shells out, builds queries/paths, or changes auth/sandbox rules.
+
+If a diff is clean across P0 and every active lens, say so directly with zero invented findings.
+
 ## P0 — Spec conformance (fix before merge; this pass runs FIRST)
 
 Why this is P0 and first: every other section asks "is this code well-built?" This one
