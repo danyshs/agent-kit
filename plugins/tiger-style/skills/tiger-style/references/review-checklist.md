@@ -294,6 +294,8 @@ finding; "review only" means no tool catches it, so flag it by reading the code)
 - [ ] **Missing rationale** on non-obvious decisions (thresholds, orderings).
 - [ ] **Non-trivial test without a top-of-test "goal & methodology" comment.**
 - [ ] **Commit messages that describe what, not why** (flag, don't block on style).
+- [ ] **PR/commit descriptions as file lists.** Open with an imperative what-line, say
+      why, state how the change was verified, and note trade-offs.
 
 ## P2 — Testing (this skill's rule, every project)
 
@@ -341,3 +343,7 @@ function) — note when a rule doesn't earn its place there.
 
 Use the template in SKILL.md. Omit any severity section with no findings. Always
 include a short "Compliant" note on what's already TigerStyle. Don't pad.
+
+The bar is net code health: when the diff clearly improves it, the review is done;
+do not block on perfection. Prefix optional style preferences with `Nit:` so they
+read as never blocking a merge.

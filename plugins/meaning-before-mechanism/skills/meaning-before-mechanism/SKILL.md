@@ -1,5 +1,5 @@
 ---
-version: "1.0.0"
+version: "1.1.0"
 name: meaning-before-mechanism
 description: The six rules for proposing a fix to a codebase you don't own: the invariant from source, command or record, an assert is intent, the maintainer's first objection, green is not right, and the killer question. Read before writing or sending any patch to a project with its own maintainers.
 ---
@@ -37,6 +37,7 @@ A guard in a decades-old codebase is the owner's stated belief. Absorbing it nee
 Simulate the owner cold-reading the patch; write their first objection in their vocabulary before sending anything.
 
 - If you can't write it, you don't know the design yet; find what's missing before the patch ships.
+- Patch shape is review surface: one concern per patch, ~100-300 lines unless mechanical or generated. A drive-by refactor bundled into a behavior fix makes the maintainer approve two changes to get one; split it out.
 - The actual first reply to the incident above carried a second kill nobody had simulated: the test setup paired two versions of the runtime that never shipped together. Unexamined setup is part of the patch.
 
 ## 5. Green is not right
