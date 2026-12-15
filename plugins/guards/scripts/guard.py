@@ -9,7 +9,9 @@ guard.py agent  -> on Agent calls: model ceiling, a minimum brief, the parallel 
                    transcripts are counted through <session>/guard-spend-cache.json,
                    which remembers per-file byte offsets so unchanged bytes are never
                    re-read or re-parsed on the next launch.
-guard.py turn   -> on every main-agent call: the turn cap (10M tokens by default).
+guard.py turn   -> on every main-agent call: the turn cap (10M tokens by default; the
+                   GUARD_TURN_CAP settings env replaces that default with "20M" or lifts
+                   it with "off").
 
 A refusal is counted in <session>/guard-denials.json per check; the third consecutive
 refusal of the same check says so and names the override. Any check that passes resets
@@ -83,6 +85,7 @@ EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 TURN_CAP_PATTERN = re.compile(r"turn\s+cap\s+(\d{1,3}m|off)", re.IGNORECASE)
 SYNTHETIC_MODEL = "<synthetic>"
 FLAT_RATE_MARK = "GUARD_FLAT_RATE_MARK"  # launcher-set; a flat-subscription session marker
+TURN_CAP_ENV = "GUARD_TURN_CAP"  # settings env: "20m" replaces the 10M default, "off" lifts it
 
 Record = dict[str, object]
 
@@ -360,7 +363,18 @@ def turn_cap(records: list[Record]) -> int | None:
         cap = turn_cap_of(line)
         if cap is not None and cap != "off":
             return int(cap)
-    return TURN_CAP_DEFAULT
+    return turn_cap_default()
+
+
+def turn_cap_default() -> int | None:
+    """The cap when no typed line named one: the GUARD_TURN_CAP settings env, else 10M.
+    Only the environment can set the override (transcript text cannot), a typed line beats
+    it, and a bad value falls back to the hard default rather than lifting the guard."""
+    raw = os.environ.get(TURN_CAP_ENV, "").strip()
+    value = turn_cap_of(f"turn cap {raw}") if raw else None  # reuse the typed-line validation
+    if value == "off":
+        return None
+    return int(value) if value is not None else TURN_CAP_DEFAULT
 
 
 def turn_tokens(records: list[Record]) -> int:

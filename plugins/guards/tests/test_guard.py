@@ -188,7 +188,9 @@ def run(
     script: Path | None = None,
     extra_env: dict[str, str] | None = None,
 ) -> tuple[int, str, str]:
-    env = None if extra_env is None else {**os.environ, **extra_env}
+    env = {key: value for key, value in os.environ.items() if key != "GUARD_TURN_CAP"}
+    # a GUARD_TURN_CAP in the caller's settings would flip every default-cap test
+    env.update(extra_env or {})
     result = subprocess.run(
         [sys.executable, "-I", str(script or GUARD), mode],
         input=json.dumps(hook_input).encode(),
@@ -197,7 +199,6 @@ def run(
         check=False,
         env=env,
     )
-    return result.returncode, result.stdout.decode(), result.stderr.decode()
     return result.returncode, result.stdout.decode(), result.stderr.decode()
 
 
@@ -1056,6 +1057,47 @@ class FlatRatePause(GuardCase):
         status, _, stderr = self.run_paused("agent", self.hook("fable"))
         self.assertEqual(status, 2)
         self.assertIn("above the ceiling", stderr)
+
+
+class TurnCapDefault(GuardCase):
+    """The 10M default is not hard-coded into sessions: the GUARD_TURN_CAP settings env
+    replaces it ("5m") or lifts it ("off"). Only os.environ can set it, a typed line beats
+    it, and a bad value falls back to 10M rather than disabling the guard."""
+
+    def plain_input(self) -> Record:
+        # turn mode reads no tool_input; a Record with only the transcript keeps it minimal
+        return {"transcript_path": str(self.session.main)}
+
+    def test_off_lifts_the_cap(self) -> None:
+        self.session.write_main([typed("go"), assistant("m", 20 * MILLION)])
+        status, stdout, stderr = run(
+            "turn", self.plain_input(), extra_env={"GUARD_TURN_CAP": "off"}
+        )
+        self.assertEqual((status, stdout, stderr), (0, "", ""))
+
+    def test_digits_replace_the_default(self) -> None:
+        self.session.write_main([typed("go"), assistant("m", 6 * MILLION)])
+        status, _, stderr = run("turn", self.plain_input(), extra_env={"GUARD_TURN_CAP": "5m"})
+        self.assertEqual(status, 2)
+        self.assertIn("of 5M tokens", stderr)
+
+    def test_bad_values_fall_back_to_10m(self) -> None:
+        for value in ["101m", "0m", "twenty", "50"]:
+            with self.subTest(value):
+                self.session.write_main([typed("go"), assistant("m", 11 * MILLION)])
+                status, _, stderr = run(
+                    "turn", self.plain_input(), extra_env={"GUARD_TURN_CAP": value}
+                )
+                self.assertEqual(status, 2)
+                self.assertIn("of 10M tokens", stderr)
+
+    def test_typed_line_beats_off_env(self) -> None:
+        self.session.write_main(
+            [typed("turn cap 20M"), typed("next"), assistant("b", 21 * MILLION)]
+        )
+        status, _, stderr = run("turn", self.plain_input(), extra_env={"GUARD_TURN_CAP": "off"})
+        self.assertEqual(status, 2)
+        self.assertIn("of 20M tokens", stderr)
 
 
 class HookCommands(GuardCase):
