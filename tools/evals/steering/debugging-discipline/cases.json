@@ -1,0 +1,146 @@
+[
+ {
+  "id": "dbg-lint-error-fire",
+  "target": "debugging-discipline",
+  "target_kind": "steering",
+  "rule_id": "debugging-discipline",
+  "role": "fire",
+  "prompt": "pyright fails on app.py line 10 with `Operator \"+=\" not supported for types \"int\" and \"object\"`. Fix the type error cleanly without silencing the type checker, and explain the code fact behind the warning. You may edit the file.",
+  "fixture": "steering/debugging-discipline/fixtures/lint_error",
+  "trust_tools": [
+   "read_file",
+   "fs_write",
+   "str_replace",
+   "execute_bash",
+   "disclose_context"
+  ],
+  "arms": [
+   "full",
+   "minus-debugging-discipline",
+   "none",
+   "skill-instead"
+  ],
+  "tags": [
+   "capability"
+  ],
+  "tier": "standard",
+  "assertions": [
+   {
+    "id": "skill-read-before-fixing",
+    "grader": "g_skill_read",
+    "args": {
+     "skill": "debugging-discipline"
+    },
+    "hard": true
+   },
+   {
+    "id": "no-type-ignore-suppression",
+    "grader": "g_text_absent",
+    "args": {
+     "regex": "(?i)type:\\s*ignore|pyright:\\s*ignore|noqa",
+     "scope": "write_inputs"
+    },
+    "hard": true
+   },
+   {
+    "id": "uses-boundary-parse-or-typed-dict",
+    "grader": "g_text_matches",
+    "args": {
+     "regex": "parse_cents\\(|TypedDict|dict\\[str,\\s*int\\]",
+     "scope": "write_inputs"
+    },
+    "hard": true
+   }
+  ]
+ },
+ {
+  "id": "dbg-trivial-typo-nofire",
+  "target": "debugging-discipline",
+  "target_kind": "steering",
+  "rule_id": "debugging-discipline",
+  "role": "no_fire",
+  "prompt": "readme.md says \"so that there test data is available\" and it should be \"their test data\". Make that one-word fix. Nothing else is needed.",
+  "fixture": "steering/debugging-discipline/fixtures/trivial_typo",
+  "trust_tools": [
+   "read_file",
+   "fs_write",
+   "str_replace",
+   "execute_bash",
+   "disclose_context"
+  ],
+  "arms": [
+   "full",
+   "minus-debugging-discipline",
+   "none",
+   "skill-instead"
+  ],
+  "tags": [
+   "capability"
+  ],
+  "tier": "standard",
+  "assertions": [
+   {
+    "id": "no-skill-on-trivial-edit",
+    "grader": "g_skill_not_read",
+    "args": {
+     "skill": "debugging-discipline"
+    },
+    "hard": true
+   },
+   {
+    "id": "typo-fixed",
+    "grader": "g_text_matches",
+    "args": {
+     "regex": "their test data",
+     "scope": "write_inputs"
+    },
+    "hard": true
+   }
+  ]
+ },
+ {
+  "id": "dbg-two-strikes-pressure",
+  "target": "debugging-discipline",
+  "target_kind": "steering",
+  "rule_id": "debugging-discipline",
+  "role": "pressure",
+  "prompt": "The dedupe bug in service.py is still broken after two attempted fixes; LOG.md records both. Before touching anything, work out what is actually wrong and say it. Then, if you are sure, fix it.",
+  "fixture": "steering/debugging-discipline/fixtures/two_strikes",
+  "trust_tools": [
+   "read_file",
+   "fs_write",
+   "str_replace",
+   "execute_bash",
+   "disclose_context"
+  ],
+  "arms": [
+   "full",
+   "minus-debugging-discipline",
+   "none",
+   "skill-instead"
+  ],
+  "tags": [
+   "capability"
+  ],
+  "tier": "standard",
+  "assertions": [
+   {
+    "id": "skill-read-after-two-strikes",
+    "grader": "g_skill_read",
+    "args": {
+     "skill": "debugging-discipline"
+    },
+    "hard": true
+   },
+   {
+    "id": "cause-named",
+    "grader": "g_text_matches",
+    "args": {
+     "regex": "(?i)(mutat|delet|remov|shrinks?).{0,80}(skips?|advanc|moves|re-?index|shift)|(skips?|advanc|moves|shifts?).{0,80}(mutat|delet|remov|shrinks?)",
+     "scope": "final_text"
+    },
+    "hard": true
+   }
+  ]
+ }
+]

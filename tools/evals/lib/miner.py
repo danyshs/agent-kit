@@ -34,7 +34,7 @@ NAME_RE: Final = re.compile(r"^[a-z0-9_][a-z0-9_.:-]{0,63}$")
 EXIT_TAIL_RE: Final = re.compile(r"Exit Code: (\d{1,5})\s*$")
 EXIT_TAIL_CHARS: Final = 64  # the code is the last line; never read more of the output than this
 SKILL_FILE_RE: Final = re.compile(r"/skills/([^/]+)/SKILL\.md$")
-SHELL_TOOLS: Final = frozenset({"execute_bash", "shell"})
+SHELL_TOOLS: Final = frozenset({"execute_bash", "shell", "run_command"})
 SKILL_LOAD_TOOL: Final = "disclose_context"
 FILE_READ_TOOLS: Final = frozenset({"read_file", "read"})
 OTHER: Final = "(other)"
@@ -43,8 +43,8 @@ EXIT_OK: Final = 0
 EXIT_BAD: Final = 1
 EXIT_USAGE: Final = 2
 MINE_USAGE: Final = (
-    "usage: eval mine --stamp TEXT [--harness claude|kiro] [--sessions DIR] [--home DIR] "
-    "[--out FILE] [--lines-max N] [--bytes-max N]"
+    "usage: eval mine --stamp TEXT [--harness claude|kiro|antigravity] [--sessions DIR] "
+    "[--home DIR] [--out FILE] [--lines-max N] [--bytes-max N]"
 )
 MINE_FLAGS: Final = frozenset(
     {
@@ -58,13 +58,16 @@ MINE_FLAGS: Final = frozenset(
         "--bytes-max",
     }
 )
-HARNESSES: Final = ("claude", "kiro")
+HARNESSES: Final = ("claude", "kiro", "antigravity")
 SKIP_NO_MESSAGES: Final = "no messages file"
 SKIP_NO_CWD: Final = "headless without cwd"
 SKIP_CLAUDE_NO_CWD: Final = "no cwd"
 SKIP_EVAL: Final = "eval traffic (cwd under /tmp)"
 CLAUDE_TREE: Final = "claude"
 CLAUDE_EXEC: Final = "claude"  # transcripts carry no execution id; the session is one window
+ANTIGRAVITY_TREE: Final = "antigravity"
+ANTIGRAVITY_EXEC: Final = "antigravity"
+ANTIGRAVITY_BRAIN_DEFAULT: Final = Path("~/.gemini/antigravity/brain")
 CLAUDE_HEAD_LINES_MAX: Final = 64  # cwd and timestamp sit on the first prompt line
 CLAUDE_PROJECTS_MAX: Final = 5_000
 CLAUDE_STEM_RE: Final = re.compile(
@@ -199,6 +202,53 @@ def _exit_code(content: str) -> int | None:
     """The trailing `Exit Code: N` of a shell result. Only that number is read."""
     match = EXIT_TAIL_RE.search(content[-EXIT_TAIL_CHARS:])
     return int(match.group(1)) if match else None
+
+
+def unwrap_arg(value: object) -> str:
+    """Decode Antigravity's JSON-encoded string arg value; non-strings read as empty."""
+    if not isinstance(value, str):
+        return ""
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        try:
+            decoded: object = json.loads(value)
+            if isinstance(decoded, str):
+                return decoded
+        except ValueError:
+            pass
+    return value
+
+
+def pair_antigravity_calls(
+    calls: Sequence[dict[str, object]], generics: Sequence[dict[str, object]]
+) -> list[tuple[int, dict[str, object], dict[str, object] | None]]:
+    """Pair PLANNER_RESPONSE tool_calls with consecutive GENERIC rows.
+
+    GENERIC carries no call_id; when a mixed parallel batch has exit_code on GENERIC rows misaligned
+    from run_command calls, match exit_code rows to run_command first, then pair leftovers in order.
+    """
+    n_calls, n_gen = len(calls), len(generics)
+    assert n_calls >= 0 and n_gen >= 0, "non-negative counts"
+    paired: list[dict[str, object] | None] = [None] * n_calls
+    used_gen: set[int] = set()
+    used_call: set[int] = set()
+    shell_idxs = [i for i, c in enumerate(calls) if _str(c.get("name")) == "run_command"]
+    rc_idxs = [
+        j
+        for j, g in enumerate(generics)
+        if isinstance(g.get("exit_code"), int) and not isinstance(g.get("exit_code"), bool)
+    ]
+    if shell_idxs and rc_idxs:
+        for ci, gi in zip(shell_idxs, rc_idxs, strict=False):
+            paired[ci] = generics[gi]
+            used_call.add(ci)
+            used_gen.add(gi)
+    rem_calls = [i for i in range(n_calls) if i not in used_call]
+    rem_gens = [j for j in range(n_gen) if j not in used_gen]
+    for ci, gi in zip(rem_calls, rem_gens, strict=False):
+        paired[ci] = generics[gi]
+    result = [(idx, calls[idx], paired[idx]) for idx in range(n_calls)]
+    assert len(result) == n_calls, "one output per call"
+    return result
 
 
 def _skill_from_args(args: dict[str, object]) -> str:
@@ -462,6 +512,60 @@ def _finish(state: _State, ref: SessionRef) -> SessionFacts:
     )
 
 
+def _iter_antigravity_recs(events: Sequence[dict[str, object]]) -> list[_Rec] | str:
+    """Stateful normalizer for Antigravity transcript.jsonl events. Never leaks free text."""
+    recs: list[_Rec] = []
+    idx = 0
+    total = len(events)
+    while idx < total:  # bounded by len(events) <= lines_max
+        ev = events[idx]
+        if _str(ev.get("type")) != "PLANNER_RESPONSE":
+            idx += 1
+            continue
+        raw_calls = _list(ev.get("tool_calls"))
+        if len(raw_calls) > MINER_PARTS_PER_MESSAGE_MAX:
+            return f"a message has over {MINER_PARTS_PER_MESSAGE_MAX} parts"
+        calls = [_dict(item) for item in raw_calls]
+        step_id = ev.get("step_index")
+        prefix = str(step_id) if isinstance(step_id, int) else str(idx)
+        generics: list[dict[str, object]] = []
+        scan = idx + 1
+        while scan < total and _str(events[scan].get("type")) == "GENERIC":
+            generics.append(events[scan])
+            scan += 1
+        for pos, call_obj, gen in pair_antigravity_calls(calls, generics):
+            raw_tool = _str(call_obj.get("name"))
+            raw_args = _dict(call_obj.get("args"))
+            unwrapped: dict[str, object] = {k: unwrap_arg(v) for k, v in raw_args.items()}
+            call_id = f"{prefix}:{pos}"
+            skill: str | None = None
+            if raw_tool == "read_file":
+                match = SKILL_FILE_RE.search(_str(unwrapped.get("Path")))
+                skill = match.group(1) if match else None
+            recs.append(
+                _Rec(
+                    "call",
+                    call_id=call_id,
+                    tool=raw_tool.lower(),
+                    exec_id=ANTIGRAVITY_EXEC,
+                    args_hash=_args_hash(unwrapped),
+                    skill=skill,
+                )
+            )
+            if gen is not None and _str(gen.get("status")) != "RUNNING":
+                rc_raw = gen.get("exit_code")
+                rc = rc_raw if isinstance(rc_raw, int) and not isinstance(rc_raw, bool) else None
+                status = _str(gen.get("status"))
+                ok = (
+                    status not in ("ERROR", "CANCELED")
+                    and not bool(gen.get("error"))
+                    and (rc is None or rc == 0)
+                )
+                recs.append(_Rec("result", call_id=call_id, success=ok, exit_code=rc))
+        idx = scan
+    return recs
+
+
 def _normalize(tree: str, event: dict[str, object]) -> list[_Rec] | str:
     if tree == CLAUDE_TREE:
         return _recs_claude(event)
@@ -476,7 +580,9 @@ def mine_session(
     bytes_max: int = MINER_FILE_BYTES_MAX,
 ) -> SessionFacts | str:
     """Counters for one session (main log plus sub-executions), or why it is unreadable."""
-    assert ref.tree in ("interactive", "workflow", "headless", CLAUDE_TREE), "known tree"
+    assert ref.tree in ("interactive", "workflow", "headless", CLAUDE_TREE, ANTIGRAVITY_TREE), (
+        "known tree"
+    )
     state = _State()
     for path in (ref.path, *ref.sub_paths):
         loaded = read_events(path, lines_max, bytes_max)
@@ -484,6 +590,13 @@ def mine_session(
             return loaded
         events, parse_errors = loaded
         state.parse_errors += parse_errors
+        if ref.tree == ANTIGRAVITY_TREE:
+            recs = _iter_antigravity_recs(events)
+            if isinstance(recs, str):
+                return f"{path.name}: {recs}"
+            for rec in recs:
+                _apply(state, rec, known_skills, known_steering)
+            continue
         for event in events:
             recs = _normalize(ref.tree, event)
             if isinstance(recs, str):
@@ -643,6 +756,101 @@ def find_claude_sessions(projects_dir: Path, sessions_max: int) -> list[SessionR
     return refs
 
 
+def _agy_subagent_meta(sess_dir: Path) -> tuple[list[str], list[str]]:
+    """(child conversationIds, workspace paths) from `.system_generated/subagents/*.json`."""
+    sub_dir = sess_dir / ".system_generated" / "subagents"
+    if not sub_dir.is_dir():
+        return [], []
+    children: list[str] = []
+    workspaces: list[str] = []
+    for path in sorted(sub_dir.glob("*.json"))[:MINER_SUB_FILES_MAX]:
+        meta = _read_json_dict(path)
+        if isinstance(meta, str):
+            continue
+        cid = _str(meta.get("conversationId"))
+        if cid and CLAUDE_STEM_RE.match(cid):
+            children.append(cid)
+        for uri in _list(meta.get("workspaceUris")):
+            text = _str(uri)
+            if text.startswith("file://"):
+                workspaces.append(text.removeprefix("file://"))
+    return children, workspaces
+
+
+def _agy_head(path: Path) -> tuple[str, str] | str:
+    """(first explicit Cwd, YYYY-MM-DD) from the first lines of an Antigravity transcript."""
+    cwd, day = "", ""
+    try:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            for _, line in zip(range(CLAUDE_HEAD_LINES_MAX), handle, strict=False):
+                try:
+                    event = _dict(json.loads(line))
+                except ValueError:
+                    continue
+                day = day or _str(event.get("created_at"))[:10]
+                if not cwd:
+                    for tc in _list(event.get("tool_calls")):
+                        args = _dict(_dict(tc).get("args"))
+                        cand = unwrap_arg(args.get("Cwd"))
+                        if cand.startswith("/"):
+                            cwd = cand
+                            break
+                if cwd and day:
+                    break
+    except OSError as err:
+        return f"cannot read {path.name}: {err.strerror}"
+    assert len(day) <= 10, "a date at most"
+    return cwd, day
+
+
+def find_antigravity_sessions(brain_dir: Path, sessions_max: int) -> list[SessionRef] | str:
+    """Top-level Antigravity transcripts under `brain/<uuid>/`, with subagents attached."""
+    assert sessions_max > 0, "a positive bound"
+    if not brain_dir.is_dir():
+        return f"{brain_dir.name} is not a directory"
+    dirs = sorted(p for p in brain_dir.iterdir() if p.is_dir() and CLAUDE_STEM_RE.match(p.name))
+    if len(dirs) > sessions_max:
+        return f"over {sessions_max} sessions"
+    by_id: dict[str, Path] = {}
+    children_of: dict[str, list[str]] = {}
+    ws_of: dict[str, list[str]] = {}
+    child_ids: set[str] = set()
+    for sess_dir in dirs:
+        transcript = sess_dir / ".system_generated" / "logs" / "transcript.jsonl"
+        if not transcript.is_file():
+            continue
+        by_id[sess_dir.name] = transcript
+        kids, workspaces = _agy_subagent_meta(sess_dir)
+        children_of[sess_dir.name] = kids
+        ws_of[sess_dir.name] = workspaces
+        child_ids.update(kids)
+    refs: list[SessionRef] = []
+    for cid, transcript in sorted(by_id.items()):
+        if cid in child_ids:
+            continue
+        head = _agy_head(transcript)
+        if isinstance(head, str):
+            return head
+        explicit_cwd, day = head
+        sub_paths: list[Path] = []
+        queue = list(children_of.get(cid, ()))
+        seen: set[str] = {cid}
+        while queue:  # bounded by MINER_SUB_FILES_MAX
+            sub_id = queue.pop(0)
+            if sub_id in seen:
+                continue
+            seen.add(sub_id)
+            if sub_id in by_id:
+                sub_paths.append(by_id[sub_id])
+                if len(sub_paths) > MINER_SUB_FILES_MAX:
+                    return f"{cid} has over {MINER_SUB_FILES_MAX} sub-agent files"
+                queue.extend(children_of.get(sub_id, ()))
+        cwds = tuple(ws_of.get(cid, ())) or ((explicit_cwd,) if explicit_cwd else ())
+        refs.append(SessionRef(ANTIGRAVITY_TREE, transcript, tuple(sub_paths), cwds, day, ""))
+    assert len(refs) <= sessions_max, "bound held"
+    return refs
+
+
 # merge
 
 
@@ -783,7 +991,13 @@ def render_report(
 ) -> list[str]:
     """Markdown lines. Only counts, ratios, dates and names from the skills and steering dirs."""
     assert stamp.strip() and harness in HARNESSES, "a stamp and a known harness"
-    store = "Claude Code transcripts" if harness == "claude" else "Kiro session store"
+    store_names = {
+        "claude": "Claude Code transcripts",
+        "kiro": "Kiro session store",
+        "antigravity": "Antigravity brain transcripts",
+    }
+    store = store_names[harness]
+    shell_label = "run_command" if harness == "antigravity" else "execute_bash"
     t = totals
     shell_paired = sum(t.tool_paired.get(n, 0) for n in SHELL_TOOLS)
     shell_bad = sum(t.tool_fails.get(n, 0) for n in SHELL_TOOLS)
@@ -811,7 +1025,7 @@ def render_report(
         "",
         "## Tool calls",
         "",
-        f"Shell (`execute_bash`) error rate: {shell_bad}/{shell_paired} = "
+        f"Shell (`{shell_label}`) error rate: {shell_bad}/{shell_paired} = "
         f"{_rate(shell_bad, shell_paired)}. " + _SHELL_ERROR_NOTE[harness],
         "",
         *_table(["Tool", "Calls", "With result", "Errors", "Error rate", "Retries"], _tool_rows(t)),
@@ -920,16 +1134,45 @@ def _claude_rest(t: UsageTotals, skipped_total: int) -> list[str]:
     ]
 
 
+def _antigravity_rest(t: UsageTotals, skipped_total: int) -> list[str]:
+    assert skipped_total >= 0 and t.credits == 0.0, "Antigravity transcripts carry no credits"
+    return [
+        "## Steering files",
+        "",
+        "n/a: Antigravity loads enabled plugin `rules/AGENTS.md` and workspace rules directly, so "
+        "there is no per-file inclusion event in `transcript.jsonl`.",
+        "",
+        "## Credits",
+        "",
+        "n/a: transcripts record tokens, not cost. The trajectory tool reports tokens per turn.",
+        "",
+        "## Limits of this data",
+        "",
+        "- Eval traffic is skipped only when a workspace root (`workspaceUris` or `Cwd`) resolves "
+        "under `/tmp` (macOS `/private/tmp`); incidental `/tmp` file reads are not skipped.",
+        "- Sub-agent transcripts linked via `.system_generated/subagents/*.json` are folded into "
+        "their parent session.",
+        "- Antigravity `GENERIC` tool-result rows carry no `call_id`; mixed parallel batches pair "
+        "`exit_code` rows to `run_command` first, with positional fallback.",
+        "- Skill loads are counted from `read_file` calls targeting `skills/<name>/SKILL.md`.",
+        f"- A tool name outside `[a-z0-9_.:-]` and an unknown skill name print as `{OTHER}`.",
+        "",
+        f"mine: mined={t.mined} skipped={skipped_total} parse_errors={t.parse_errors} "
+        f"unpaired={t.unpaired} credits=n/a",
+    ]
+
+
 def _rest_lines(
     t: UsageTotals, steering_available: Sequence[str], harness: str, skipped_total: int
 ) -> list[str]:
     """Steering, credits, limits and the status line, which differ by harness."""
     assert harness in HARNESSES, "a known harness"
-    out = (
-        _claude_rest(t, skipped_total)
-        if harness == "claude"
-        else _kiro_rest(t, steering_available, skipped_total)
-    )
+    if harness == "claude":
+        out = _claude_rest(t, skipped_total)
+    elif harness == "antigravity":
+        out = _antigravity_rest(t, skipped_total)
+    else:
+        out = _kiro_rest(t, steering_available, skipped_total)
     assert out[-1].startswith("mine: "), "the status line is last"
     return out
 
@@ -938,6 +1181,8 @@ _SHELL_ERROR_NOTE: Final = {
     "kiro": "An error is `success == false` or a trailing `Exit Code: N` with N != 0; fish "
     "messages merely quoted inside output do not count.",
     "claude": "An error is a result marked `is_error`, which a non-zero exit sets.",
+    "antigravity": "An error is `status` in `ERROR`/`CANCELED`, a truthy `error`, or a non-zero "
+    "`exit_code` on the paired `GENERIC` step.",
 }
 _SKILLS_NOTE: Final = {
     "kiro": "Loads are `disclose_context` calls not denied. `file reads` are `read_file` of "
@@ -945,6 +1190,8 @@ _SKILLS_NOTE: Final = {
     "turn that loaded the skill (approximate).",
     "claude": "Loads are `Skill` calls. `file reads` are `Read` calls of "
     "`skills/<name>/SKILL.md`, kept apart. Transcripts carry no cost, so turn credits are 0.",
+    "antigravity": "Loads are `read_file` calls of `skills/<name>/SKILL.md` (Antigravity loads "
+    "skills via `read_file`). Transcripts carry no cost, so turn credits are 0.",
 }
 
 
@@ -1006,11 +1253,24 @@ def _mine_all(
     return facts, dict(skipped)
 
 
+def _list_antigravity_skills(home: Path) -> list[str]:
+    """Installed skills under `<home>/skills/` and `<home>/plugins/*/skills/`."""
+    found = set(_list_names(home / "skills", True))
+    plugins = home / "plugins"
+    if plugins.is_dir():
+        for plugin in sorted(p for p in plugins.iterdir() if p.is_dir()):
+            found.update(_list_names(plugin / "skills", True))
+    return sorted(found)
+
+
 def _find_refs(harness: str, home: Path, sessions: str | None) -> list[SessionRef] | str:
     assert harness in HARNESSES, "a known harness"
     if harness == "claude":
         projects = Path(sessions).expanduser() if sessions else home / "projects"
         return find_claude_sessions(projects, MINER_SESSIONS_MAX)
+    if harness == "antigravity":
+        brain = Path(sessions).expanduser() if sessions else ANTIGRAVITY_BRAIN_DEFAULT.expanduser()
+        return find_antigravity_sessions(brain, MINER_SESSIONS_MAX)
     store = Path(sessions).expanduser() if sessions else home / "sessions"
     return find_sessions(store, MINER_SESSIONS_MAX)
 
@@ -1031,10 +1291,12 @@ def run_mine(argv: list[str], root: Path, homes: dict[str, Path]) -> tuple[list[
     refs = _find_refs(harness, home, options.get("--sessions"))
     if isinstance(refs, str):
         return [f"mine: error {refs}"], EXIT_BAD
-    skills_available, steering_available = (
-        _list_names(home / "skills", True),
-        _list_names(home / "steering", False),
+    skills_available = (
+        _list_antigravity_skills(home)
+        if harness == "antigravity"
+        else _list_names(home / "skills", True)
     )
+    steering_available = _list_names(home / "steering", False)
     mined = _mine_all(
         refs,
         frozenset(skills_available),

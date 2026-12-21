@@ -139,7 +139,11 @@ class DiscoveryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             projects = store(tmp, [prompt(), use("c1", "Bash", {"command": CANARY}), done("c1")])
             write(projects / "-tmp" / f"{SID[:-1]}0.jsonl", [prompt("/tmp/evcwd-x")])
-            homes = {"claude": Path(tmp) / "home", "kiro": Path("/nonexistent-home")}
+            homes = {
+                "claude": Path(tmp) / "home",
+                "kiro": Path("/nonexistent-home"),
+                "antigravity": Path("/nonexistent-home"),
+            }
             (homes["claude"] / "skills" / "tiger-style").mkdir(parents=True)
             lines, code = run_mine(["--stamp", "t", "--sessions", str(projects)], Path(tmp), homes)
         text = "\n".join(lines)

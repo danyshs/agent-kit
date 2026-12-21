@@ -7,7 +7,7 @@ dependencies = []
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = ["skills", "planted", "runs", "hidden", "value"]  # fixtures hold deliberately bad code
+extend-exclude = ["skills", "planted", "runs", "hidden", "value", "steering"]  # fixtures hold deliberately bad code
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

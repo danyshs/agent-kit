@@ -25,7 +25,11 @@ from lib.miner import (
 )
 
 CANARY = "SECRET-0xDEADBEEF"
-NO_HOMES = {"claude": Path("/nonexistent-home"), "kiro": Path("/nonexistent-home")}
+NO_HOMES = {
+    "claude": Path("/nonexistent-home"),
+    "kiro": Path("/nonexistent-home"),
+    "antigravity": Path("/nonexistent-home"),
+}
 SKILLS = frozenset({"tiger-style", "ponytail", "egm-draft"})
 STEERING = frozenset({"shell", "working-style"})
 STAMP = "2026-11-12 22:00 -0500"
@@ -395,7 +399,7 @@ class BoundsAndErrorsTest(unittest.TestCase):
         ):
             lines, code = run_mine(argv, root, NO_HOMES)
             self.assertEqual(code, 2, lines)
-        for harness in ("claude", "kiro"):
+        for harness in ("claude", "kiro", "antigravity"):
             argv = ["--stamp", "s", "--harness", harness, "--sessions", "/nonexistent-dir"]
             _, code = run_mine(argv, root, NO_HOMES)
             self.assertEqual(code, 1, harness)  # an unreadable store fails closed
@@ -450,6 +454,138 @@ class NoTextTest(unittest.TestCase):
         self.assertNotIn(canary_lower, everything.lower())
         self.assertIn("| mined | 2 |", text)  # the planted twin: the session really was mined
         self.assertIn(f"`{OTHER}`", text)
+
+
+class AntigravityMinerTest(unittest.TestCase):
+    def _write_agy_session(
+        self,
+        brain: Path,
+        cid: str,
+        events: list[dict[str, Any]],
+        subagents: list[dict[str, Any]] | None = None,
+    ) -> None:
+        logs = brain / cid / ".system_generated" / "logs"
+        logs.mkdir(parents=True)
+        (logs / "transcript.jsonl").write_text(
+            "\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8"
+        )
+        if subagents:
+            sdir = brain / cid / ".system_generated" / "subagents"
+            sdir.mkdir(parents=True)
+            for item in subagents:
+                sub_cid = str(item["conversationId"])
+                (sdir / f"{sub_cid}.json").write_text(json.dumps(item), encoding="utf-8")
+
+    def test_mines_plugin_skills_subagents_mixed_pairing_and_no_canary(self) -> None:
+        parent_id = "11111111-1111-4111-8111-111111111111"
+        child_id = "22222222-2222-4222-8222-222222222222"
+        eval_id = "33333333-3333-4333-8333-333333333333"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            brain, agy_home = root / "brain", root / "config"
+            (agy_home / "plugins" / "tiger-style" / "skills" / "tiger-style").mkdir(parents=True)
+            (agy_home / "plugins" / "kit-router" / "skills" / "kit-router").mkdir(parents=True)
+            parent_events: list[dict[str, Any]] = [
+                {
+                    "step_index": 0,
+                    "type": "USER_INPUT",
+                    "created_at": "2026-12-20T10:00:00Z",
+                    "content": CANARY,
+                },
+                {
+                    "step_index": 1,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-20T10:00:01Z",
+                    "content": CANARY,
+                    "thinking": CANARY,
+                    "tool_calls": [
+                        {
+                            "name": "read_file",
+                            "args": {
+                                "Path": json.dumps(
+                                    "/Users/x/.gemini/config/plugins/tiger-style/skills/tiger-style/SKILL.md"
+                                )
+                            },
+                        },
+                        {
+                            "name": "run_command",
+                            "args": {"CommandLine": json.dumps(f"echo {CANARY}")},
+                        },
+                    ],
+                },
+                # Out-of-order GENERIC: shell exit_code arrives before read_file result
+                {
+                    "step_index": 2,
+                    "type": "GENERIC",
+                    "status": "DONE",
+                    "exit_code": 2,
+                    "content": CANARY,
+                },
+                {"step_index": 3, "type": "GENERIC", "status": "DONE", "content": CANARY},
+            ]
+            child_events: list[dict[str, Any]] = [
+                {
+                    "step_index": 0,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-20T10:00:05Z",
+                    "tool_calls": [
+                        {"name": "read_file", "args": {"Path": json.dumps("/tmp/lsrpc.sh")}},
+                    ],
+                },
+                {"step_index": 1, "type": "GENERIC", "status": "DONE"},
+            ]
+            eval_events: list[dict[str, Any]] = [
+                {
+                    "step_index": 0,
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-20T10:01:00Z",
+                    "tool_calls": [
+                        {
+                            "name": "run_command",
+                            "args": {
+                                "CommandLine": json.dumps("ls"),
+                                "Cwd": json.dumps("/tmp/eval-run"),
+                            },
+                        }
+                    ],
+                },
+                {"step_index": 1, "type": "GENERIC", "status": "DONE", "exit_code": 0},
+            ]
+            self._write_agy_session(
+                brain,
+                parent_id,
+                parent_events,
+                subagents=[
+                    {"conversationId": child_id, "workspaceUris": ["file:///Users/x/dev/repo"]}
+                ],
+            )
+            self._write_agy_session(brain, child_id, child_events)
+            self._write_agy_session(brain, eval_id, eval_events)
+            out = root / "report.md"
+            lines, code = run_mine(
+                [
+                    "--stamp",
+                    STAMP,
+                    "--harness",
+                    "antigravity",
+                    "--sessions",
+                    str(brain),
+                    "--home",
+                    str(agy_home),
+                    "--out",
+                    str(out),
+                ],
+                Path(__file__).resolve().parent.parent,
+                NO_HOMES,
+            )
+            text = out.read_text(encoding="utf-8")
+        self.assertEqual(code, 0, lines)
+        self.assertNotIn(CANARY, text + "\n".join(lines))
+        self.assertNotIn(CANARY.lower(), (text + "\n".join(lines)).lower())
+        self.assertIn("| mined | 1 |", text)  # child folded into parent; eval session skipped
+        self.assertIn("Shell (`run_command`) error rate: 1/1 = 100.0%", text)
+        self.assertIn("| `tiger-style` | 1 | 1 |", text)
+        self.assertIn("Never loaded (1 of 2): `kit-router`", text)
 
 
 SKILL_TOOL = "disclose_context"

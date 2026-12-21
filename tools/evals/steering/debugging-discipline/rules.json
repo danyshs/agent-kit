@@ -1,0 +1,9 @@
+[
+ {
+  "id": "debugging-discipline",
+  "source_file": "debugging-discipline",
+  "trigger_situation": "a type or lint error is being fixed, a check or stop condition is being written, or a bug has survived two fixes",
+  "observable": "the debugging-discipline skill is read before the work starts",
+  "grader": "g_skill_read"
+ }
+]

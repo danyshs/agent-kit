@@ -1,0 +1,3 @@
+{
+ "description": "Use when fixing type or lint errors, writing checks, gates or stop conditions, when a bug has survived repeated fixes, or before shipping a CLI or daemon: read the dependency's own types first, two strikes then change tracks, exit code 0 proves nothing, and fail-closed stop guards."
+}

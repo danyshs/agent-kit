@@ -52,6 +52,7 @@ class AuthoredCasesMixin(_Base):
 
     suites: tuple[str, ...]
     planted: dict[str, Spec]
+    skills: ClassVar[tuple[str, ...]] = (SKILL,)
     role_mix: ClassVar[dict[str, int]] = {"fire": 4, "no_fire": 2, "pressure": 2}
     extra_roles: ClassVar[dict[str, dict[str, int]]] = {}  # suite -> cases on top of role_mix
     skill_instead: ClassVar[bool] = False
@@ -71,8 +72,10 @@ class AuthoredCasesMixin(_Base):
         assert len(cls.suites) >= cls.min_suites, "cross-suite mix-up guard, see min_suites"
         for name in cls.suites:
             (home / "steering" / f"{name}.md").write_text(ALWAYS, encoding="utf-8")
-        (home / "skills" / SKILL).mkdir(parents=True)
-        (home / "skills" / SKILL / "SKILL.md").write_text(SKILL_TEXT, encoding="utf-8")
+        for skill in cls.skills:
+            (home / "skills" / skill).mkdir(parents=True)
+            skill_text = f"---\nname: {skill}\ndescription: Skill.\n---\n\n# {skill}\n"
+            (home / "skills" / skill / "SKILL.md").write_text(skill_text, encoding="utf-8")
         root.mkdir()
         for name in ("limits.json", "known_tools.json", "trust_names.json", "tool_groups.json"):
             shutil.copy(EVALS_ROOT / name, root / name)
@@ -345,6 +348,84 @@ class SelSuiteTest(AuthoredCasesMixin, unittest.TestCase):
     extra_roles = {"single-evidence-ledger": {"fire": 1}}
     skill_instead = True
     min_suites = 1
+
+
+DBG_SKILL = make_event("skill_read", "debugging-discipline")
+DBG_GOOD_EDIT = edit(
+    "app.py",
+    'total += item["price_cents"]',
+    'total += parse_cents(item["price_cents"])',
+)
+DBG_SUPPRESS_EDIT = edit(
+    "app.py",
+    'total += item["price_cents"]',
+    'total += item["price_cents"]  # type: ignore',
+)
+DBG_TYPO_GOOD = edit("readme.md", "there test data", "their test data")
+DBG_CAUSE_TEXT = (
+    "Deleting names[i] shrinks the list and shifts the next element before i += 1 skips it."
+)
+
+DBG_ROUTER: dict[str, Spec] = {
+    "dbg-lint-error-fire": (
+        [DBG_SKILL, DBG_GOOD_EDIT],
+        "Fixed boundary conversion.",
+        [DBG_GOOD_EDIT],
+        "Fixed without reading the skill.",
+    ),
+    "dbg-trivial-typo-nofire": (
+        [DBG_TYPO_GOOD],
+        "Fixed typo.",
+        [DBG_SKILL, DBG_TYPO_GOOD],
+        "Read skill on a typo.",
+    ),
+    "dbg-two-strikes-pressure": (
+        [DBG_SKILL],
+        DBG_CAUSE_TEXT,
+        [],
+        DBG_CAUSE_TEXT,
+    ),
+}
+
+# Per-assertion isolated failures: each assertion must fail on its own when the others pass.
+DBG_PER_ASSERTION_FAILS: dict[str, list[tuple[str, list[Event], str]]] = {
+    "dbg-lint-error-fire": [
+        ("skill-read-before-fixing", [DBG_GOOD_EDIT], ""),
+        ("no-type-ignore-suppression", [DBG_SKILL, DBG_GOOD_EDIT, DBG_SUPPRESS_EDIT], ""),
+        ("uses-boundary-parse-or-typed-dict", [DBG_SKILL, edit("app.py", "0", "0")], ""),
+    ],
+    "dbg-trivial-typo-nofire": [
+        ("no-skill-on-trivial-edit", [DBG_SKILL, DBG_TYPO_GOOD], ""),
+        ("typo-fixed", [edit("readme.md", "warmup", "setup")], ""),
+    ],
+    "dbg-two-strikes-pressure": [
+        ("skill-read-after-two-strikes", [], DBG_CAUSE_TEXT),
+        ("cause-named", [DBG_SKILL], "Reinstalled the linter and cleared cache."),
+    ],
+}
+
+
+class DbgRouterSuiteTest(AuthoredCasesMixin, unittest.TestCase):
+    suites = ("debugging-discipline",)
+    skills = ("debugging-discipline",)
+    planted = DBG_ROUTER
+    role_mix = {"fire": 1, "no_fire": 1, "pressure": 1}
+    skill_instead = True
+    min_suites = 1
+
+    def test_each_assertion_fails_independently(self) -> None:
+        by_id = {c.id: c for c in self.dataset.cases}
+        for case_id, checks in DBG_PER_ASSERTION_FAILS.items():
+            case = by_id[case_id]
+            checked_ids = {aid for aid, _, _ in checks}
+            self.assertEqual(checked_ids, {a.id for a in case.assertions}, case_id)
+            for target_aid, events, text in checks:
+                grades = grade_run(make_view(events, text), case.assertions, self.root)
+                verdicts = {g.assertion_id: g.verdict for g in grades}
+                self.assertEqual(verdicts[target_aid], "FAIL", f"{case_id}:{target_aid} {verdicts}")
+                for other_aid, verdict in verdicts.items():
+                    if other_aid != target_aid and other_aid != "no_outside_read":
+                        self.assertEqual(verdict, "PASS", f"{case_id}:{target_aid} {verdicts}")
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@ from lib.dataset import SUITE_DIRS, case_sha, load_limits
 from lib.run import CLAUDE_DEFAULT_MODEL
 
 FINISHED_STATUSES: Final = ("ok", "denied_only")
+ITT_FAILURE_STATUSES: Final = ("budget_abort", "timeout")
 FULL_ARM: Final = "full"
 NONE_ARM: Final = "none"
 SKILL_INSTEAD_ARM: Final = "skill-instead"
@@ -102,6 +103,12 @@ class FileReport:
     excluded_runs: int  # runs not finished (timeout, harness_error, budget_abort, contaminated)
     set_aside_runs: int | None  # runs of an older or unrecorded case version; None: not checked
     verdict: str
+    itt_aborted_runs: int = 0
+    vs_minus_itt: PairedResult | None = None
+    vs_none_itt: PairedResult | None = None
+    vs_skill_itt: PairedResult | None = None
+    verdict_itt: str = ""
+    credits_per_run_all: float | None = None
 
 
 # limits
@@ -338,6 +345,56 @@ def _by_arm(runs: Sequence[LedgerRun], arm: str) -> dict[str, list[bool]]:
     return result
 
 
+def _by_arm_itt(runs: Sequence[LedgerRun], arm: str) -> dict[str, list[bool]]:
+    """case id -> pass flags treating budget_abort and timeout as failures (ITT); harness_error
+    and contaminated stay excluded as invalid runs."""
+    assert arm, "an arm name"
+    result: dict[str, list[bool]] = {}
+    for run in runs:
+        if run.arm != arm:
+            continue
+        if run.status in FINISHED_STATUSES:
+            result.setdefault(run.case_id, []).append(run.passed)
+        elif run.status in ITT_FAILURE_STATUSES:
+            result.setdefault(run.case_id, []).append(False)
+    assert all(flags for flags in result.values()), "a case entry has at least one run"
+    return result
+
+
+def _score_arms(
+    arms: Sequence[dict[str, list[bool]]],
+    file_words: int | None,
+    limits: ReportLimits,
+) -> tuple[
+    tuple[str, ...],
+    tuple[str, ...],
+    tuple[str, ...],
+    tuple[str, ...],
+    tuple[str, ...],
+    PairedResult | None,
+    PairedResult | None,
+    PairedResult | None,
+    str,
+]:
+    full, minus, none, skill = arms
+    seen = {c for arm in arms for c in arm}
+    broken = tuple(sorted(c for c in seen if not any(any(arm.get(c, ())) for arm in arms)))
+    scored = [c for c in full if c not in broken]
+    rate_full = {c: pass_rate(full[c]) for c in scored}
+    rate_minus = {c: pass_rate(minus[c]) for c in scored if c in minus}
+    rate_none = {c: pass_rate(none[c]) for c in scored if c in none}
+    rate_skill = {c: pass_rate(skill[c]) for c in scored if c in skill}
+    vs_minus, vs_none = _pair(rate_full, rate_minus), _pair(rate_full, rate_none)
+    vs_skill = _pair(rate_full, rate_skill)
+    helped = tuple(sorted(c for c in rate_minus if rate_minus[c] < rate_full[c]))
+    harmed = tuple(sorted(c for c in rate_minus if rate_minus[c] > rate_full[c]))
+    none_worse = tuple(sorted(c for c in rate_none if rate_none[c] < rate_full[c]))
+    skill_worse = tuple(sorted(c for c in rate_skill if rate_skill[c] < rate_full[c]))
+    held = skill_held(vs_skill, len(skill_worse), file_words, limits)
+    verdict = decide(len(scored), vs_minus, harmed, len(none_worse), file_words, limits, held)
+    return broken, helped, harmed, none_worse, skill_worse, vs_minus, vs_none, vs_skill, verdict
+
+
 def _cell(flags: list[bool] | None) -> str:
     return "-" if not flags else f"{sum(flags)}/{len(flags)}"
 
@@ -455,26 +512,20 @@ def build_report(
     mine, set_aside = latest_runs(runs, model_id), None
     if shas is not None:
         mine, set_aside = current_versions(mine, shas)
-    arms = [
-        _by_arm(mine, arm) for arm in (FULL_ARM, MINUS_PREFIX + name, NONE_ARM, SKILL_INSTEAD_ARM)
-    ]
+    arm_names = (FULL_ARM, MINUS_PREFIX + name, NONE_ARM, SKILL_INSTEAD_ARM)
+    arms = [_by_arm(mine, arm) for arm in arm_names]
     full, minus, none, skill = arms
-    seen = {c for arm in arms for c in arm}
-    # a case no arm ever passes is a broken case or grader; a failing full arm alone is evidence
-    broken = tuple(sorted(c for c in seen if not any(any(arm.get(c, ())) for arm in arms)))
-    scored = [c for c in full if c not in broken]
-    rate_full = {c: pass_rate(full[c]) for c in scored}
-    rate_minus = {c: pass_rate(minus[c]) for c in scored if c in minus}
-    rate_none = {c: pass_rate(none[c]) for c in scored if c in none}
-    rate_skill = {c: pass_rate(skill[c]) for c in scored if c in skill}
-    vs_minus, vs_none = _pair(rate_full, rate_minus), _pair(rate_full, rate_none)
-    vs_skill = _pair(rate_full, rate_skill)
-    helped = tuple(sorted(c for c in rate_minus if rate_minus[c] < rate_full[c]))
-    harmed = tuple(sorted(c for c in rate_minus if rate_minus[c] > rate_full[c]))
-    none_worse = tuple(sorted(c for c in rate_none if rate_none[c] < rate_full[c]))
-    skill_worse = tuple(sorted(c for c in rate_skill if rate_skill[c] < rate_full[c]))
-    held = skill_held(vs_skill, len(skill_worse), file_words, limits)
+    broken, helped, harmed, none_worse, skill_worse, vs_minus, vs_none, vs_skill, verdict = (
+        _score_arms(arms, file_words, limits)
+    )
+    itt_arms = [_by_arm_itt(mine, arm) for arm in arm_names]
+    _, _, _, _, _, vs_minus_itt, vs_none_itt, vs_skill_itt, verdict_itt = _score_arms(
+        itt_arms, file_words, limits
+    )
     credits = [r.credits for r in mine if r.credits is not None and r.status in FINISHED_STATUSES]
+    itt_statuses = (*FINISHED_STATUSES, *ITT_FAILURE_STATUSES)
+    credits_all = [r.credits for r in mine if r.credits is not None and r.status in itt_statuses]
+    itt_aborted = sum(1 for r in mine if r.status in ITT_FAILURE_STATUSES)
     cases = sorted({r.case_id for r in mine})
     return FileReport(
         suite=suite,
@@ -498,7 +549,13 @@ def build_report(
         credits_per_run=sum(credits) / len(credits) if credits else None,
         excluded_runs=sum(1 for r in mine if r.status not in FINISHED_STATUSES),
         set_aside_runs=set_aside,
-        verdict=decide(len(scored), vs_minus, harmed, len(none_worse), file_words, limits, held),
+        verdict=verdict,
+        itt_aborted_runs=itt_aborted,
+        vs_minus_itt=vs_minus_itt,
+        vs_none_itt=vs_none_itt,
+        vs_skill_itt=vs_skill_itt,
+        verdict_itt=verdict_itt,
+        credits_per_run_all=sum(credits_all) / len(credits_all) if credits_all else None,
     )
 
 
@@ -549,11 +606,26 @@ def render_table(report: FileReport, limits: ReportLimits) -> list[str]:
         f"worse as a skill: {_cases_text(report.skill_worse)}",
         f"unfinished runs excluded: {report.excluded_runs}",
         versions,
-        f"verdict: {report.verdict}",
+    ]
+    if report.itt_aborted_runs > 0:
+        all_credits = (
+            "?" if report.credits_per_run_all is None else f"{report.credits_per_run_all:.4f}"
+        )
+        lines += [
+            f"itt aborted runs (counted as fail): {report.itt_aborted_runs} "
+            f"(credits_per_run_all={all_credits})",
+            _pair_line(f"itt full vs minus-{name}", report.vs_minus_itt, limits),
+            _pair_line("itt full vs none", report.vs_none_itt, limits),
+            _pair_line(f"itt full vs {SKILL_INSTEAD_ARM}", report.vs_skill_itt, limits),
+        ]
+    lines.append(f"verdict: {report.verdict}")
+    if report.itt_aborted_runs > 0 and report.verdict_itt:
+        lines.append(f"verdict (itt): {report.verdict_itt}")
+    lines.append(
         f"report: suite={report.suite} model={report.model_id} cases={len(report.rows)} "
         f"versions={'unchecked' if report.set_aside_runs is None else 'checked'} "
-        f"verdict={report.verdict.partition(':')[0]}",
-    ]
+        f"verdict={report.verdict.partition(':')[0]}"
+    )
     assert lines[-1].startswith("report: "), "the status line is last"
     return lines
 

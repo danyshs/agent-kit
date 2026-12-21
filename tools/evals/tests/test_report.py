@@ -596,5 +596,62 @@ class SkillInsteadTest(unittest.TestCase):
         self.assertIn("worse as a skill: c3", lines)
 
 
+class IttReportTest(unittest.TestCase):
+    """Goal: budget_abort and timeout runs are scored as failures in the parallel ITT pass while
+    output stays identical when zero runs aborted."""
+
+    def test_zero_aborts_emits_no_itt_lines(self) -> None:
+        rep = report_for(grid({f"c{i}": (True, False, False) for i in range(8)}))
+        self.assertEqual(rep.itt_aborted_runs, 0)
+        lines = render_table(rep, LIMITS)
+        self.assertFalse(any("itt" in line for line in lines), lines)
+
+    def test_budget_abort_shifts_itt_rate_and_cost(self) -> None:
+        runs = [
+            run("c0", "full", True, repeat_index=0, credits=0.10),
+            run("c0", "full", False, repeat_index=1, status="budget_abort", credits=0.32),
+            run("c0", "full", False, repeat_index=2, status="budget_abort", credits=0.33),
+            run("c0", "minus-shell", False, repeat_index=0, credits=0.05),
+            run("c0", "minus-shell", False, repeat_index=1, credits=0.05),
+            run("c0", "minus-shell", False, repeat_index=2, credits=0.05),
+        ]
+        rep = report_for(runs)
+        self.assertEqual(rep.itt_aborted_runs, 2)
+        assert rep.vs_minus is not None and rep.vs_minus_itt is not None
+        self.assertAlmostEqual(rep.vs_minus.mean_diff, 1.0)
+        self.assertAlmostEqual(rep.vs_minus_itt.mean_diff, 1.0 / 3.0)
+        assert rep.credits_per_run is not None and rep.credits_per_run_all is not None
+        self.assertGreater(rep.credits_per_run_all, rep.credits_per_run)
+        lines = render_table(rep, LIMITS)
+        self.assertTrue(any(line.startswith("itt aborted runs") for line in lines), lines)
+        self.assertTrue(any(line.startswith("verdict (itt):") for line in lines), lines)
+
+    def test_all_aborted_full_arm_is_included_in_itt_scored(self) -> None:
+        runs = [
+            run("c0", "full", False, repeat_index=0, status="budget_abort"),
+            run("c0", "full", False, repeat_index=1, status="timeout"),
+            run("c0", "minus-shell", True, repeat_index=0),
+            run("c0", "minus-shell", True, repeat_index=1),
+        ]
+        rep = report_for(runs)
+        self.assertIsNone(rep.vs_minus)  # no finished full runs in per-protocol
+        assert rep.vs_minus_itt is not None
+        self.assertEqual(rep.vs_minus_itt.n_cases, 1)
+        self.assertEqual(rep.vs_minus_itt.harmed, 1)
+        self.assertAlmostEqual(rep.vs_minus_itt.mean_diff, -1.0)
+
+    def test_skill_instead_aborts_block_false_demote_under_itt(self) -> None:
+        runs: list[LedgerRun] = []
+        for idx in range(12):
+            cid = f"c{idx}"
+            runs += [run(cid, "full", True, repeat_index=0), run(cid, "minus-shell", False)]
+            runs.append(run(cid, "skill-instead", True, repeat_index=0))
+            if idx == 0:
+                runs.append(run(cid, "skill-instead", False, repeat_index=1, status="budget_abort"))
+        rep = report_for(runs, words=351)
+        self.assertTrue(rep.verdict.startswith("demote"), rep.verdict)
+        self.assertTrue(rep.verdict_itt.startswith("keep"), rep.verdict_itt)
+
+
 if __name__ == "__main__":
     unittest.main()

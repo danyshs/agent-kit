@@ -30,6 +30,7 @@ from lib.skill_report import run_skill_report
 EVALS_ROOT: Final = Path(__file__).resolve().parent.parent
 DEFAULT_KIRO_HOME: Final = Path("~/.kiro").expanduser()
 DEFAULT_HOME: Final = Path("~/.claude").expanduser()
+DEFAULT_ANTIGRAVITY_HOME: Final = Path("~/.gemini/config").expanduser()
 USAGE: Final = (
     "usage: eval static [--home DIR]\n"
     "       eval run|report|spend|mine|kit-home ...  (each prints its own usage)"
@@ -145,7 +146,15 @@ def main_spend(argv: list[str]) -> int:
 def main_mine(argv: list[str]) -> int:
     """`eval mine ...`: the usage miner; usage errors to stderr."""
     assert all(isinstance(arg, str) for arg in argv), "argv holds strings"
-    lines, code = run_mine(argv, EVALS_ROOT, {"claude": DEFAULT_HOME, "kiro": DEFAULT_KIRO_HOME})
+    lines, code = run_mine(
+        argv,
+        EVALS_ROOT,
+        {
+            "claude": DEFAULT_HOME,
+            "kiro": DEFAULT_KIRO_HOME,
+            "antigravity": DEFAULT_ANTIGRAVITY_HOME,
+        },
+    )
     assert lines, "the miner always prints a line"
     print("\n".join(lines), file=sys.stderr if code == STATUS_EXIT_USAGE else sys.stdout)
     return code
