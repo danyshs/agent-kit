@@ -53,13 +53,31 @@
     {
       "name": "debugging-discipline",
       "source": "./plugins/debugging-discipline",
-      "description": "Nineteen debugging rules, each with the incident behind it: seven always loaded, deep-reproduction and ship-provenance files loaded when their condition applies.",
+      "description": "Twenty debugging rules, each with the incident behind it: seven always loaded, deep-reproduction and ship-provenance files loaded when their condition applies.",
       "category": "power"
     },
     {
       "name": "git-guards",
       "source": "./plugins/git-guards",
       "description": "Hooks that catch git pushes you didn't review and bare gh pr lookups in fork clones that silently resolve against the wrong repo.",
+      "category": "power"
+    },
+    {
+      "name": "diff-adversary",
+      "source": "./plugins/diff-adversary",
+      "description": "Execution-proven diff checks: blast-radius proves the one safety fact beyond the diff by running code, and interrogate tests a committed diff with runnable repros only.",
+      "category": "power"
+    },
+    {
+      "name": "verify-harness",
+      "source": "./plugins/verify-harness",
+      "description": "Generate and maintain project-local verification skills (.claude/skills/verify-<app>/) that drive the real app end to end with a feature map and durable evidence.",
+      "category": "power"
+    },
+    {
+      "name": "kit-router",
+      "source": "./plugins/kit-router",
+      "description": "One entry point for agent-kit: /kit-router maps an unstructured task to at most two installed skills and runs them; kit-help recommends skills and drafts one prompt without executing.",
       "category": "power"
     },
     {

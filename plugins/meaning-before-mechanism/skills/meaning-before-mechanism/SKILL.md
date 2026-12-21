@@ -1,5 +1,5 @@
 ---
-version: "1.1.0"
+version: "1.2.0"
 name: meaning-before-mechanism
 description: The six rules for proposing a fix to a codebase you don't own: the invariant from source, command or record, an assert is intent, the maintainer's first objection, green is not right, and the killer question. Read before writing or sending any patch to a project with its own maintainers.
 ---
@@ -15,6 +15,7 @@ Read these rules before writing the patch, and again before sending it.
 "What does `<struct>` MEAN: what does its producer promise its consumers?" If you can't write "`<struct>` MEANS X", naming the file and line, before changing how it is handled, the patch is premature.
 
 - When there is no spec, the previous implementation IS the spec. It is sitting unread in the same repository.
+- Answer "why is it shaped this way?" from the record, not by guessing from current code: read the commits and PR discussions that introduced the target and each later change. Cite what the authors wrote verbatim, label your own inferences explicitly, and state what the record does not answer.
 - When a shipped component is the suspect, it is never edited: inventory it, compare it, fix the runtime or platform layer that ships it.
 - The rejected patch above is the incident: the older version of the same function only checked alignment, and that looseness was the contract.
 
@@ -52,6 +53,7 @@ Tests, number scripts and virtual-machine A/B tests validate consequences, never
 Name the one question whose answer kills the patch, answer it from source before it leaves your machine, and write it next to the patch.
 
 - The incident's killer question: is this ledger a mirror of reality, or a request? Answerable from source in minutes, at any time before the patch was written.
+- Look where grep stops before shipping: check pinned dependency source and local patches, teardown/async timing, wire or ABI formats, and downstream consumers three hops out. Where cheap, prove the load-bearing safety fact by running real code instead of writing it up.
 - If no killer question can be named, that gap is wearing a disguise.
 
 ## Where these plug in

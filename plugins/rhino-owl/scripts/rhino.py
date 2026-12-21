@@ -18,6 +18,7 @@ only; runs on python 3.9.
 from __future__ import annotations
 
 import concurrent.futures
+import datetime
 import importlib.machinery
 import importlib.util
 import json
@@ -26,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -74,8 +76,15 @@ SANDBOX = {
 }
 ALLOWED_TOOLS = "Bash Read Write Edit Glob Grep WebFetch WebSearch"
 DENIED_TOOLS = "Agent Bash(sudo:*) Bash(git push:*) Bash(defaults write:*)"
+# best-effort extra guard for Owl only (prefix-matched; git -C can bypass prefix denies)
+OWL_DENIED_TOOLS = (
+    DENIED_TOOLS
+    + " Bash(git commit:*) Bash(git checkout:*) Bash(git reset:*)"
+    + " Bash(git switch:*) Bash(git restore:*)"
+)
 PUSH_FENCE_KEY = "url.rhino-no-push:.pushInsteadOf"  # an empty prefix matches every URL
 CAPPED_SUBTYPE = "error_max_budget_usd"  # what claude -p reports when the cap stops it
+PROPOSED_TTL_HOURS = 24
 
 
 class Refused(Exception):
@@ -296,6 +305,8 @@ def claude_command(
     worktree: str | None,
     prompt: str,
     scaffolding: Scaffolding = NO_SCAFFOLDING,
+    *,
+    denied_tools: str = DENIED_TOOLS,
 ) -> list[str]:
     sources = ",".join(scaffolding.setting_sources)  # "" loads nothing: the cheap default
     # the prompt goes right after -p: --mcp-config eats trailing values up to the next
@@ -315,7 +326,7 @@ def claude_command(
         "--allowedTools",
         ALLOWED_TOOLS,
         "--disallowedTools",
-        DENIED_TOOLS,
+        denied_tools,
         "--settings",
         json.dumps(SANDBOX),
         "--setting-sources",
@@ -327,6 +338,78 @@ def claude_command(
     if worktree is not None:
         command += ["-w", worktree]
     return command
+
+
+def write_text_atomic(path: Path, text: str) -> None:
+    """Write text to a sibling temp file and atomically replace path."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(tmp_path, path)
+    except BaseException:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
+
+
+def write_json_atomic(path: Path, payload: dict[str, object]) -> None:
+    write_text_atomic(path, json.dumps(payload, indent=2) + "\n")
+
+
+def git_head(root: Path) -> str | None:
+    out = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        timeout=GIT_TIMEOUT_S,
+        check=False,
+    )
+    return out.stdout.strip() if out.returncode == 0 and out.stdout.strip() else None
+
+
+def dirty_tracked_files(root: Path) -> list[str]:
+    """Tracked uncommitted edits that will be invisible to HEAD-branched worktrees."""
+    out = subprocess.run(
+        ["git", "-C", str(root), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        timeout=GIT_TIMEOUT_S,
+        check=False,
+    )
+    if out.returncode != 0:
+        return []
+    return [line for line in out.stdout.splitlines() if line and not line.startswith("??")]
+
+
+def partial_path(sheet: Sheet, rhino_name: str) -> Path:
+    return sheet.path.parent / f".{sheet.path.stem}.{rhino_name}.partial.json"
+
+
+def stamp_proposed_ledger(
+    ledger_path: Path,
+    sheet_stem: str,
+    status: str,
+    *,
+    ttl_hours: int = PROPOSED_TTL_HOURS,
+    now: datetime.datetime | None = None,
+) -> bool:
+    """Stamp or refresh the UTC expires_at batch header on proposed-ledger.md after Owl exits."""
+    if not ledger_path.is_file():
+        return False
+    base = now if now is not None else datetime.datetime.now(datetime.timezone.utc)
+    expires = (base + datetime.timedelta(hours=ttl_hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    header = f"<!-- rhino-owl batch: {sheet_stem} | status: {status} | expires_at: {expires} -->"
+    pattern = re.compile(rf"^<!-- rhino-owl batch: {re.escape(sheet_stem)} \| .* -->$", re.M)
+    existing = ledger_path.read_text(encoding="utf-8")
+    if pattern.search(existing) is not None:
+        updated = pattern.sub(header, existing, count=1)
+    else:
+        updated = f"{header}\n\n{existing.lstrip()}"
+    write_text_atomic(ledger_path, updated)
+    return True
 
 
 def push_fenced_env() -> dict[str, str]:
@@ -404,11 +487,6 @@ def copy_transcript(main_path: Path, session: object) -> str | None:
 
 
 def rhino_prompt(rhino: Rhino, user_present: bool) -> str:
-    kind = (
-        "a route expected to be weaker, run on purpose as a baseline; still do it properly"
-        if rhino.label == "control"
-        else "the best current guess"
-    )
     device = (
         f"\nDevice: {rhino.device}. The user is present. Only commands that don't change its"
         " lasting state: no settings, SELinux or reboot changes, and remove nothing that"
@@ -422,13 +500,15 @@ def rhino_prompt(rhino: Rhino, user_present: bool) -> str:
         " the log below. Your code will be deleted; only what you observe matters, and failures"
         " count as much as successes.\n"
         f"Question: {rhino.question}\nYour direction: {rhino.direction}\n"
-        f"It differs from the other rhinos on: {rhino.axis}\nLabel: {rhino.label} ({kind}).\n"
+        f"It differs from the other rhinos on: {rhino.axis}\n"
+        "Implement your assigned direction faithfully to the stop point; do not substitute a"
+        " different approach even if this direction hits friction.\n"
         f"Stop point: {rhino.stop_point}. Stop there; don't polish.{device}\n"
-        "Log: append to rhino.log in the current directory as you go: what you tried, what you"
-        " saw (exact errors and outputs), and every outside source you read (URL or path). When"
-        " you stop by choice, the last line is 'STATUS: done', or 'STATUS: waiting-human' if a"
-        " person must look at or do something physical; then first append the request (what to"
-        " do, what to report) to human-queue.md.\n"
+        "Log: append to rhino.log in the current directory as you go: what you tried, every"
+        " command you ran with its literal output and exit code (for runtime/execution claims),"
+        " and every outside source you read (URL or path). When you stop by choice, the last line"
+        " is 'STATUS: done', or 'STATUS: waiting-human' if a person must look at or do something"
+        " physical; then first append the request (what to do, what to report) to human-queue.md.\n"
         "Stay inside the current directory. No sudo, git push, defaults write or system settings."
     )
 
@@ -441,7 +521,12 @@ def logged_status(log: Path) -> str:
 
 
 def finish_rhino(
-    root: Path, main_path: Path, rhino: Rhino, result: dict[str, object]
+    root: Path,
+    main_path: Path,
+    rhino: Rhino,
+    result: dict[str, object],
+    *,
+    base_sha: str | None = None,
 ) -> dict[str, object]:
     worktree = root / ".claude" / "worktrees" / f"rom-{rhino.name}"
     log = worktree / "rhino.log"
@@ -453,6 +538,7 @@ def finish_rhino(
     result.update(
         name=rhino.name,
         label=rhino.label,
+        base_sha=base_sha,
         worktree=str(worktree),
         log=str(log),
         transcript=copy_transcript(main_path, result.get("session")),
@@ -462,18 +548,28 @@ def finish_rhino(
 
 
 def run_group(
-    root: Path, main_path: Path, group: list[Rhino], user_present: bool, scaffolding: Scaffolding
+    root: Path,
+    main_path: Path,
+    sheet: Sheet,
+    group: list[Rhino],
+    user_present: bool,
 ) -> list[dict[str, object]]:
     results: list[dict[str, object]] = []
     for rhino in group:  # one device, one rhino at a time
+        # capture HEAD immediately before each rhino spawns (serial groups run hours apart)
+        base_sha = git_head(root)
         command = claude_command(
             rhino.model,
             rhino.cap_usd,
             f"rom-{rhino.name}",
             rhino_prompt(rhino, user_present),
-            scaffolding,
+            sheet.scaffolding,
         )
-        results.append(finish_rhino(root, main_path, rhino, run_session(command, root)))
+        finished = finish_rhino(
+            root, main_path, rhino, run_session(command, root), base_sha=base_sha
+        )
+        write_json_atomic(partial_path(sheet, rhino.name), finished)
+        results.append(finished)
     return results
 
 
@@ -518,25 +614,43 @@ def launch(sheet: Sheet, session: str, user_present: bool) -> int:
     total_usd = sum(rhino.cap_usd for rhino in sheet.rhinos) + sheet.owl_cap_usd
     models = [rhino.model for rhino in sheet.rhinos] + [sheet.owl_model]
     print(f"rhino: {check_budget(main_path, models, total_usd)}")
+    dirty = dirty_tracked_files(root)
+    if dirty:
+        print(
+            f"rhino: NOTICE {len(dirty)} tracked file(s) have uncommitted edits;"
+            " worktrees branch from committed HEAD and will not see them.",
+            file=sys.stderr,
+        )
     if sheet.scaffolding != NO_SCAFFOLDING:
         print(scaffolding_notice(sheet.scaffolding), file=sys.stderr)
     results: list[dict[str, object]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=RHINOS_MAX) as pool:
         futures = [
-            pool.submit(run_group, root, main_path, group, user_present, sheet.scaffolding)
+            pool.submit(run_group, root, main_path, sheet, group, user_present)
             for group in groups_of(sheet.rhinos)
         ]
         for future in futures:
             results.extend(future.result())
     assert len(results) == len(sheet.rhinos)
     results_path = sheet.path.with_suffix(".results.json")
-    recorded: dict[str, object] = {"rhinos": results}
+    distinct_shas = sorted({str(r["base_sha"]) for r in results if r.get("base_sha")})
+    recorded: dict[str, object] = {"complete": True, "rhinos": results}
+    if len(distinct_shas) > 1:
+        recorded["base_sha_mismatch"] = True
+        print(
+            f"rhino: NOTICE rhinos branched from different HEADs: {', '.join(distinct_shas)}",
+            file=sys.stderr,
+        )
     if sheet.scaffolding != NO_SCAFFOLDING:  # the Owl should know the rhinos didn't start bare
         recorded["scaffolding"] = {
             "setting_sources": list(sheet.scaffolding.setting_sources),
             "rule_files": list(sheet.scaffolding.rule_files),
         }
-    results_path.write_text(json.dumps(recorded, indent=2) + "\n")
+    write_json_atomic(results_path, recorded)
+    for rhino in sheet.rhinos:
+        part = partial_path(sheet, rhino.name)
+        if part.exists():
+            part.unlink()
     for result in results:
         print(f"rhino: {result['name']} {result['status']} ${result.get('cost_usd')}")
     print(f"rhino: results in {results_path}")
@@ -553,26 +667,64 @@ def launch(sheet: Sheet, session: str, user_present: bool) -> int:
 # -- the Owl
 
 
+def validate_results_complete(sheet: Sheet, recorded: dict[str, object]) -> None:
+    """Refuse owl() unless every rhino in sheet finished and results were written cleanly."""
+    if recorded.get("complete") is False:
+        raise Refused("rhino results are marked incomplete; finish launch before running owl")
+    rows = as_list(recorded.get("rhinos"))
+    if rows is None:
+        raise Refused("rhino results file has no rhinos list")
+    expected = {rhino.name for rhino in sheet.rhinos}
+    found: set[str] = set()
+    for row in rows:
+        item = as_object(row)
+        if item is not None and isinstance(item.get("name"), str):
+            found.add(str(item["name"]))
+    if len(rows) != len(sheet.rhinos) or found != expected:
+        raise Refused(
+            f"rhino results incomplete: expected {sorted(expected)}, found {sorted(found)}"
+        )
+
+
 def owl(sheet: Sheet, session: str, user_present: bool) -> int:
     if any(rhino.device for rhino in sheet.rhinos) and not user_present:
         raise Refused("the Owl re-runs hardware rhinos; run it only with --user-present")
     results_path = sheet.path.with_suffix(".results.json")
     if not results_path.is_file():
         raise Refused(f"no rhino results at {results_path}; launch first")
+    recorded = as_object(json.loads(results_path.read_text()))
+    if recorded is None:
+        raise Refused(f"rhino results at {results_path} is not a JSON object")
+    validate_results_complete(sheet, recorded)
     root = repo_root(sheet.path.parent)
+    push_urls = explicit_push_urls(root)
+    if push_urls:
+        raise Refused(
+            f"a remote sets its own pushurl, which the push fence can't rewrite: {push_urls}"
+        )
     main_path = main_transcript(session)
     print(f"rhino: owl {check_budget(main_path, [sheet.owl_model], sheet.owl_cap_usd)}")
+    ledger_path = sheet.path.parent / "proposed-ledger.md"
     prompt = (
         OWL_BRIEF_PATH.read_text() + f"\n\nLaunch sheet: {sheet.path}\n"
         f"Rhino results: {results_path}\nEvidence folder: {evidence_dir(sheet)}\n"
-        f"Ledger rows go to: {sheet.path.parent / 'proposed-ledger.md'}\n"
+        f"Ledger rows go to: {ledger_path}\n"
     )
-    result = run_session(claude_command(sheet.owl_model, sheet.owl_cap_usd, None, prompt), root)
+    result = run_session(
+        claude_command(
+            sheet.owl_model,
+            sheet.owl_cap_usd,
+            None,
+            prompt,
+            denied_tools=OWL_DENIED_TOOLS,
+        ),
+        root,
+    )
     result.setdefault("status", "done")
     result["transcript"] = copy_transcript(main_path, result.get("session"))
-    recorded = json.loads(results_path.read_text())
+    stamp_proposed_ledger(ledger_path, sheet.path.stem, str(result["status"]))
     recorded["owl"] = result
-    results_path.write_text(json.dumps(recorded, indent=2) + "\n")
+    write_json_atomic(results_path, recorded)
     print(f"rhino: owl {result['status']} ${result.get('cost_usd')}")
     if result["transcript"] is None:
         print(

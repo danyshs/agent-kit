@@ -1,0 +1,9 @@
+{
+  "name": "verify-harness",
+  "version": "0.1.0",
+  "description": "Generate and maintain project-local verification skills (.claude/skills/verify-<app>/) that drive the real app end to end with a feature map and durable evidence.",
+  "author": {
+    "name": "danyshs"
+  },
+  "license": "Apache-2.0"
+}

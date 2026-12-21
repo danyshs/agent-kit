@@ -1,1 +1,1 @@
-{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"rule: rhino-owl\n\nRead `rhino-owl` before proposing throwaway competing prototypes to settle an empirical question source reading cannot answer. Skip when reading source suffices."}}
+{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"rule: rhino-owl\n\nRead `rhino-owl` when docs or source conflict on an empirical choice that reading cannot settle and throwaway prototypes would. Skip when reading suffices. Launcher: `@PLUGIN_ROOT@/scripts/rhino.py`."}}

@@ -8,7 +8,7 @@
 
 Claude Code tends to write code before checking assumptions, treat an exit code of 0 as proof a check passed, or implement unchallenged plans. agent-kit splits my setup into small plugins that add explicit checks.
 
-Three layers do the work. Hooks catch what a script can decide (budgets, unreviewed pushes). Thin rules (under 30 words each) name the one moment a skill should be opened. Skills hold the detail, loaded only when their condition applies. The always-on rules together cost 348 words of context (`lint.sh` fails past 400), so installing everything is cheap.
+Three layers do the work. Hooks catch what a script can decide (budgets, unreviewed pushes). Thin rules (under 30 words each) name the one moment a skill should be opened. Skills hold the detail, loaded only when their condition applies. The always-on rules together cost 352 words of context (`lint.sh` fails past 400, and also caps shipped skill-catalog descriptions at 520 words; currently 516 across 14 skills), so installing everything is cheap.
 
 ## Status badges
 
@@ -46,7 +46,7 @@ git-guard: refused: first push of branch 'fix/crash-on-mac' has no review stamp 
 | grep_search  | 2     | 2           | 1      |
 ```
 
-CI runs `lint.sh` (ruff, pyright strict, shellcheck, actionlint, the rule word caps, the rule/skill sync), the guard and git-guards tests, and the eval and trajectory suites on every push. Everything runs offline, and a skipped test fails the run. Code worth reading first:
+CI runs `lint.sh` (ruff, pyright strict, shellcheck, actionlint, the rule and skill-catalog word caps, the rule/skill sync), the guard, git-guards, and rhino-owl tests, and the eval and trajectory suites on every push. Everything runs offline, and a skipped test fails the run. Code worth reading first:
 
 - [`guard.py`](plugins/guards/scripts/guard.py): reads the transcript backwards in 1 MB blocks, counts each message's usage once, and caches byte offsets so an unchanged log is never re-parsed. Standard library only.
 - [`git_guard.py`](plugins/git-guards/scripts/git_guard.py): two gates over `git push` and `gh pr`, each refusal naming its fix.
@@ -82,8 +82,11 @@ Install each separately with `claude plugin install <name>@agent-kit`.
 | [`guards`](plugins/guards/README.md) | Hooks that refuse a sub-agent launch with no scope or output bound, over the budget you typed, past the active-launch cap, or above a model price ceiling; and stop a turn past its token cap. Includes the orchestration skill for the judgment calls the hooks can't make. | You pay per token, or Claude fans out agents too easily. | python3 | Experimental (hooks are deterministic and unit-tested) |
 | [`when-to-ask`](plugins/when-to-ask/README.md) | Claude does safe, undoable work without asking, and runs every check once before saying "done". | Claude asks you too much, or says "done" too early. | | Experimental |
 | [`egm-helper`](plugins/egm-helper/README.md) | Spots when a task needs a design doc before any code, then runs it through Google's EGM review: fresh reviewers who see only the doc. | Claude keeps building the wrong thing, or you want to sign off before it starts. | `egm` ([adding EGM](#adding-egm)) | Experimental |
-| [`debugging-discipline`](plugins/debugging-discipline/README.md) | Nineteen debugging rules, each from a real mistake. The everyday seven load first when the skill opens; deep-repro and ship-provenance files open when their condition applies. | You debug with Claude at all. | | Experimental |
+| [`debugging-discipline`](plugins/debugging-discipline/README.md) | Twenty debugging rules, each from a real mistake. The everyday seven load first when the skill opens; deep-repro and ship-provenance files open when their condition applies. | You debug with Claude at all. | | Experimental |
 | [`git-guards`](plugins/git-guards/README.md) | Hooks that catch git pushes you didn't review and bare `gh pr` lookups in fork clones that silently resolve against the wrong repo. | You push branches from Claude Code, or contribute through forks. | python3 | Experimental (hooks are deterministic and unit-tested) |
+| [`diff-adversary`](plugins/diff-adversary/README.md) | Execution-proven diff checks: `blast-radius` proves the one safety fact beyond a diff by running real code; `interrogate` tests a committed diff and keeps only runnable repros. | You want runnable proof on a risky diff instead of speculative review prose. | | Experimental |
+| [`verify-harness`](plugins/verify-harness/README.md) | Generates and maintains a project-local `.claude/skills/verify-<app>/` harness with a feature map, doctor check, and durable proof artifacts. | Your repo has no scripted way to drive and prove real UI/CLI/service behavior. | | Experimental |
+| [`kit-router`](plugins/kit-router/README.md) | One entry point for the kit: `/kit-router` maps an unstructured task to at most two installed skills and runs them; `kit-help` recommends skills and one prompt without executing. | You don't want to remember which installed skills fit a messy task. | | Experimental |
 
 </details>
 
@@ -146,7 +149,7 @@ When the docs are thin or the forums disagree, `rhino-owl` runs up to four throw
 
 **A personal setup, shared as is.** I use it on macOS with the Claude Code version in [`SNAPSHOT`](SNAPSHOT), and CI runs the guard, git-guard, evals and trajectory tests on macOS and Ubuntu 24.04. Windows is untested. Questions and bugs go to [GitHub issues](https://github.com/danyshs/agent-kit/issues).
 
-**Proven vs Experimental.** I test whether each rule changes what Claude does, with and without it, four ways: the full plugin, the plugin removed, an empty setup, and the skill alone without the always-loaded rule text. [`single-evidence-ledger`](tools/evals/steering/single-evidence-ledger/) is the only steering rule to pass so far: all 8 cases that differ between having it and not went its way (p=0.008), and its skill alone still beats having the plugin removed (p=0.031), which is what earned it a Proven badge. Its thin router goes through the same gates: fire when the session matches, no harm when it doesn't. One earlier signal stands: with the tiger-style skill, Claude found 9 of 9 planted bugs of the kind it targets in review, against 6 of 9 without it (a small model, one suite). Every other badge reads Experimental until an eval moves it. The eight always-on rules together cost 348 words of context (`lint.sh` fails past 400, and past 30 per router rule). The suites and their cases run as shipped from `tools/evals/`, and the full writeup (per-case tables, the grader fix, costs) is its [`report.md`](tools/evals/steering/single-evidence-ledger/report.md). The test tools are in [`tools/`](tools/README.md) to fork.
+**Proven vs Experimental.** I test whether each rule changes what Claude does, with and without it, four ways: the full plugin, the plugin removed, an empty setup, and the skill alone without the always-loaded rule text. [`single-evidence-ledger`](tools/evals/steering/single-evidence-ledger/) is the only steering rule to pass so far: all 8 cases that differ between having it and not went its way (p=0.008), and its skill alone still beats having the plugin removed (p=0.031), which is what earned it a Proven badge. Its thin router goes through the same gates: fire when the session matches, no harm when it doesn't. One earlier signal stands: with the tiger-style skill, Claude found 9 of 9 planted bugs of the kind it targets in review, against 6 of 9 without it (a small model, one suite). Every other badge reads Experimental until an eval moves it. The eight always-on rules together cost 352 words of context (`lint.sh` fails past 400, past 30 per router rule, and past 520 across shipped skill descriptions). The suites and their cases run as shipped from `tools/evals/`, and the full writeup (per-case tables, the grader fix, costs) is its [`report.md`](tools/evals/steering/single-evidence-ledger/report.md). The test tools are in [`tools/`](tools/README.md) to fork.
 
 **Next:** a paid rerun of the shipped suite against its thinner v3 router, 3-case router gates for the remaining rules, and turning corrections I keep making into test cases.
 
@@ -162,6 +165,9 @@ Each plugin has a README with its parts, when each one runs, its settings and th
 [egm-helper](plugins/egm-helper/README.md) ·
 [debugging-discipline](plugins/debugging-discipline/README.md) ·
 [git-guards](plugins/git-guards/README.md) ·
+[diff-adversary](plugins/diff-adversary/README.md) ·
+[verify-harness](plugins/verify-harness/README.md) ·
+[kit-router](plugins/kit-router/README.md) ·
 [rhino-owl](plugins/rhino-owl/README.md) ·
 [meaning-before-mechanism](plugins/meaning-before-mechanism/README.md)
 
@@ -184,4 +190,5 @@ A plugin is made of one or more of these parts. They differ in who runs them and
 
 - TigerStyle is by TigerBeetle (Apache-2.0); the original guide is included unchanged in `tiger-style`.
 - EGM (the Elephant-Goldfish Model) is by Google: https://github.com/google/elephant-goldfish-model
+- Several workflow concepts in `diff-adversary`, `verify-harness`, `kit-router`, `guards:orchestration`, `debugging-discipline`, `meaning-before-mechanism`, and `rhino-owl` were adapted in our own words from Lauren Tan's `pstack` (MIT): https://github.com/cursor/plugins/tree/main/pstack
 - Everything else is Apache-2.0, see [LICENSE](LICENSE).

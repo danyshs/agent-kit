@@ -13,6 +13,7 @@ Needs [`guards`](../guards/README.md), which counts each run's spend like any su
 | Rule | `rules/rhino-owl.1.json` ([plain copy](../../rules/rhino-owl.md)) | In context from the start of every session: when a question calls for it |
 | Skill | `skills/rhino-owl/SKILL.md` | Claude reads it before proposing a run: roles, hard lines, how to write and run a launch sheet, and the clean-room rules (distill to fact rows, then build blind) |
 | Helper script | `scripts/rhino.py` | Only when Claude runs an exploration: starts the rhinos and then the Owl, whose brief is `brief/owl-brief.md`. It ships its own copy of `guard.py` and `prices.json` |
+| Tests | `tests/test_rhino.py` | `python3 -I plugins/rhino-owl/tests/test_rhino.py` |
 
 ## Finding out by running things
 

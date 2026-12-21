@@ -1,7 +1,7 @@
 ---
 name: debugging-discipline
-version: "1.0.0"
-description: Debugging and verification discipline in three linked files. Read when fixing type/lint errors, writing checks or stop conditions, after repeated failed fixes, or before shipping a CLI/daemon.
+version: "1.2.0"
+description: Debugging and verification discipline in three linked files. Read when fixing type/lint errors, writing checks or stop conditions, after repeated failed fixes, porting or upgrading code, or before shipping a CLI/daemon.
 ---
 
 # Debugging and verification discipline
@@ -9,7 +9,7 @@ description: Debugging and verification discipline in three linked files. Read w
 Rules 1-7 below cover everyday fixes, types, checks, and stop guards. Load the linked reference file only when its condition applies:
 
 - **Bug survives 2+ fixes or 3+ rebuilds, hand-rolled probe/parser, visual capture, or binary interface:** read `references/deep-repro.md` (rules 8-9, 14-19).
-- **Shipping a CLI/daemon, platform/off-by-default claim, live proof after edits, or unpacked runtime components:** read `references/ship-provenance.md` (rules 10-13).
+- **Shipping a CLI/daemon, porting or upgrading code, platform/off-by-default claim, live proof after edits, or unpacked runtime components:** read `references/ship-provenance.md` (rules 10-13, 20).
 
 ## 1. Read the dependency's own types before searching the web
 
@@ -22,7 +22,7 @@ When typing code against a library, or working out how to call it, the library's
 
 If an approach fails twice, change tracks. A partial success (the error count dropped a bit) tempts you to keep tuning the same idea.
 
-- After two changes that haven't fully fixed the error class, write one sentence before a third: "what would I do if this approach were off the table?"
+- After two changes that haven't fully fixed the error class, write two lines before a third: (1) the one premise every failed fix assumed, and (2) "what would I do if this approach were off the table?" Test that premise directly with an observation that comes out differently if it is false; inspect how failures are distributed, not only how many there are.
 - A metric moving partway is not evidence the approach is right. It can be the wrong seam giving a partial result. Incident: a shared base class cut type warnings from 301 to 256, and that partial win kept it alive for hours; the real fix was each module's export type.
 
 ## 3. State the code fact that makes a diagnostic true before fixing it
@@ -30,6 +30,7 @@ If an approach fails twice, change tracks. A partial success (the error count dr
 A linter or compiler points at a symptom, not the cause.
 
 - For each warning, write one line of what is actually true in the code there (what this function takes, what this module exports, what the real call passes) before touching it.
+- Ask whether the triggering state is legitimate. A guard, retry, clamp, or fallback is a fix only when the state it handles is valid; if that state should never exist, guarding it hides the bug — trace back to what produced it. Fix the pattern across the codebase, not only the one instance, and note the cheap always-on signal that would have surfaced it on first look.
 - Check the mundane before the exotic: preferences, toggles, caches and rate limits get read before races, corruption or exotic timing are hypothesized.
 - The same law covers claims about your own tooling: what a harness copies, when it starts, what it catches is stated only after reading the code that implements it, naming the file and line.
 - Incident: an "extra argument" warning was "fixed" by annotating the function it pointed at, when a different call was the one passing the extra argument. A false preference setting was reported as a dead input for half a day.

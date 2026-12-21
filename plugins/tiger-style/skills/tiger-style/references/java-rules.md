@@ -373,8 +373,13 @@ tasks.withType(JavaCompile).configureEach {
           text = backup.read_text()
           assert text.count(old) == 1, f"mutant '{name}' matches {text.count(old)} times"
           source.write_text(text.replace(old, new))
-          result = subprocess.run([gradlew, "testDebugUnitTest"], cwd=project,
-                                  capture_output=True, check=False, timeout=600)
+          result = subprocess.run(
+              [gradlew, "testDebugUnitTest"],
+              cwd=project,
+              capture_output=True,
+              check=False,
+              timeout=600,
+          )
           print(("killed   " if result.returncode != 0 else "SURVIVED ") + name)
   finally:
       shutil.copy(backup, source)

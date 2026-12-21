@@ -1,0 +1,9 @@
+{
+  "name": "kit-router",
+  "version": "0.1.0",
+  "description": "One entry point for agent-kit: /kit-router maps an unstructured task to at most two installed skills and runs them; kit-help recommends skills and drafts one prompt without executing.",
+  "author": {
+    "name": "danyshs"
+  },
+  "license": "Apache-2.0"
+}

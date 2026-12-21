@@ -31,6 +31,7 @@ In the first forensic window, read the log as data.
 
 - Take unclipped counts of repeated literal lines, per run, each mapped to what in the stack emits it. A flood of identical lines is a signature.
 - A truncated grep sweep is a broken probe (rule 9).
+- When inspecting a large captured profile, trace, or heap snapshot during deep repro, transform the raw artifact into a queryable table (e.g. SQLite, one row per sample/frame/node) before reading. An unsymbolicated frame is not yet a diagnosis; without a paired before/after capture, mark the finding as the strongest hypothesis the artifact supports, not a confirmed cause.
 - Incident: one storming leg of a session carried 7,407 nil whole-window redraws and 661 cross-process erase drops, while the clean leg an hour earlier carried near zero of both. The theory queue ran elsewhere first.
 
 ## 15. Pin the observable first
@@ -46,6 +47,7 @@ Diagnosis begins with one written sentence: which surface, which values, what rh
 A capture (a screenshot, a frame, a trace) is judged by a numeric scan, never by eye.
 
 - A description of an image is instrument output, subject to rule 9's first-suspect law like any hand-rolled probe. If you cannot scan it, say so.
+- For visual parity checks, the baseline is the spec: no harness edits, no baseline tampering, and no component restructuring just to make a pixel diff pass. If the baseline looks wrong, stop and ask instead of editing it.
 - Incident: a session reported a "rendered menu" from a capture that was 99% black.
 
 ## 17. No unforced changes to the cause count

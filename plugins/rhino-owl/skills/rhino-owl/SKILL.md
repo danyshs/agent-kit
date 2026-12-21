@@ -1,6 +1,6 @@
 ---
 name: rhino-owl
-version: "1.0.0"
+version: "1.1.0"
 description: How to run a Rhino-Owl exploration: the launch sheet format, the launcher's commands, what it checks and doesn't, and where results land. Read before writing a launch sheet.
 ---
 
@@ -90,28 +90,22 @@ Checked (refuses with exit 2):
   approved proposal has left after counted spend (the guards plugin's rules).
 - A device on any rhino needs `--user-present`, for `launch` and `owl`.
 - A rhino whose worktree already exists. To relaunch it, `remove` first or rename it.
-- `owl` needs the results file, which `launch` writes only after every rhino has stopped.
-- `remove` needs the Owl's status `done` and the evidence folder present.
+- `owl` needs the complete results file (`"complete": true` and every rhino name in the sheet present), which `launch` writes atomically only after every rhino has stopped; it also checks `explicit_push_urls` just like `launch`.
+- `remove` needs the Owl's status `done` and the evidence folder present. Cleaning up worktrees after an aborted/crashed launch stays a manual user shell command (no `--force-abort` agent bypass).
 
-Each run: `claude -p` with a dollar cap, a 30-minute wall clock, the OS sandbox (writes only
-under its working directory), a deny list (Agent, sudo, git push, defaults write), and no
-CLAUDE.md, rules, hooks or MCP servers, user's or project's. Its transcript is copied to
-`<main session>/rhinos/`, where `guard.py` counts it.
+Each run: `claude -p` with a dollar cap, a 2-hour (`7200s`) wall clock, the OS sandbox (writes only under its working directory), a deny list (Agent, sudo, git push, defaults write; Owl adds best-effort prefix denies on git commit/checkout/reset/switch/restore, though `git -C` can bypass prefix denies), and no CLAUDE.md, rules, hooks or MCP servers, user's or project's. Every rhino gets neutral framing (no `"expected to be weaker"` label) plus an explicit no-substitution mandate so controls stay faithful without expectancy bias. Its transcript is copied to `<main session>/rhinos/`, where `guard.py` counts it.
 
-Not checked: two launches at once both see the full budget; devices are fenced only by the
-prompt; nothing blocks a bare `claude -p`.
+Not checked: two launches at once both see the full budget; devices are fenced only by the prompt; nothing blocks a bare `claude -p`.
 
 ## Where things land
 
-- Rhino worktrees: `<repo>/.claude/worktrees/rom-<name>`, branched from committed HEAD
-  (uncommitted work is invisible to rhinos). Each holds `rhino.log` and maybe `human-queue.md`.
-- `<sheet>.results.json`: per rhino `done`, `waiting-human`, `capped` (no result, H rows at
-  most), `crashed`, or `unknown` (no exact `STATUS:` last line); then the Owl's entry.
-- The Owl runs at the repo root, not in a worktree (it writes the ledger). The sandbox keeps it
-  inside the repo; "write no kept code, delete nothing" is its brief, not a fence.
-- A capped or crashed Owl exits 1. Its rows so far stand; run `owl` again (a fresh Owl, new cap)
-  and it overwrites the results file's Owl entry. `remove` stays refused until one finishes.
+- Rhino worktrees: `<repo>/.claude/worktrees/rom-<name>`, branched from committed HEAD (uncommitted tracked edits trigger a stderr notice at `launch` and are invisible to rhinos). Each rhino records its actual `base_sha` captured immediately before it spawns (flagging `base_sha_mismatch` if serial groups branched from different commits) and holds `rhino.log` and maybe `human-queue.md`.
+- Per-rhino crash-safe partials (`.<sheet>.<name>.partial.json`) write atomically as each rhino finishes and are removed once `<sheet>.results.json` writes atomically with `"complete": true`.
+- `<sheet>.results.json`: per rhino `done`, `waiting-human`, `capped`, `crashed`, or `unknown` (no exact `STATUS:` last line; unreproduced dropouts never confirm/refute, though an exit-0 `unknown` prototype can still be reproduced directly by the Owl under Rule 1); then the Owl's entry.
+- The Owl runs at the repo root, not in a worktree (it writes the ledger). The sandbox keeps it inside the repo; "write no kept code, delete nothing" is its brief, not a hard fence. After the Owl exits, `rhino.py` stamps or updates a UTC `expires_at` (+24h) batch header on `proposed-ledger.md` so retried Owls never fabricate clocks.
+- A capped or crashed Owl exits 1. Its rows so far stand; run `owl` again (a fresh Owl, new cap) and it overwrites the results file's Owl entry and refreshes the batch header. `remove` stays refused until one finishes.
 - Owl output, next to the sheet: `proposed-ledger.md` and `rom-evidence/<sheet name>/`.
+- Diagnostic check: if `frontier` and `control` reach the same outcome, check BOTH whether the chosen `axis` is non-causal AND whether the `stop_point` has a floor/ceiling confound.
 
 ## Clean-room distillation and rhino exemption
 

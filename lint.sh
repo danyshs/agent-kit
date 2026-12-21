@@ -4,7 +4,7 @@
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 # deliberately bad code the evals grade reviewers on: not ours to lint
-EXCLUDE='^tools/evals/(skills|planted|runs|hidden|value)/'
+EXCLUDE='^tools/evals/(skills|planted|runs|hidden|value|steering)/'
 failed=0
 
 # tracked files matching the globs, minus EXCLUDE, one per line
@@ -85,11 +85,12 @@ words=0
 [ "${#rules[@]}" -gt 0 ] && words=$(cat "${rules[@]}" | wc -w | tr -d ' ')
 check "rule words, $words of $RULE_WORDS_MAX" "${#rules[@]}" test "$words" -le "$RULE_WORDS_MAX"
 
-# router rules stay thin (<=30 words); compact rules cap at 100. The plain copy in
-# rules/ must equal the plugin JSON byte-for-byte: run scripts/sync-shared.sh after edits
+# router rules stay thin (<=30 words); compact rules cap at 100. Every rule in rules/
+# must be classified as either a router or a compact (fail closed on unclassified rules).
+# The plain copy in rules/ must equal the plugin JSON byte-for-byte: run scripts/sync-shared.sh
 # shellcheck disable=SC2329  # called by name through check below
 rules_sync() {
-  ROUTERS="single-evidence-ledger antagonist-protagonist egm-helper" \
+  ROUTERS="single-evidence-ledger antagonist-protagonist egm-helper debugging-discipline meaning-before-mechanism rhino-owl" \
   COMPACTS="guards when-to-ask" \
   python3 - <<'EOF'
 import json
@@ -97,17 +98,21 @@ import os
 import sys
 from pathlib import Path
 
+routers = set(os.environ["ROUTERS"].split())
+compacts = set(os.environ["COMPACTS"].split())
 bad = []
 for rule in sorted(Path("rules").glob("*.md")):
     name = rule.stem
     text = rule.read_text().rstrip("\n")
     words = len(text.split())
-    if name in os.environ["ROUTERS"].split():
+    if name in routers:
         if words > 30:
             bad.append(f"router rule {name} is {words} words (max 30)")
-    if name in os.environ["COMPACTS"].split():
+    elif name in compacts:
         if words > 100:
             bad.append(f"compact rule {name} is {words} words (max 100)")
+    else:
+        bad.append(f"rule {name} is not classified in ROUTERS or COMPACTS")
     copied = Path("plugins") / name / "rules" / f"{name}.1.json"
     if not copied.is_file():
         bad.append(f"{name}.md has no plugin copy at {copied}")
@@ -121,6 +126,52 @@ sys.exit(1 if bad else 0)
 EOF
 }
 check "rules sync and caps" "${#rules[@]}" rules_sync
+
+# every shipped skill puts its description in the session catalog; cap both total and per-skill
+# baseline was 383 words across 8 skills (2026-12-20); raise only when adding an approved skill
+SKILL_DESC_WORDS_MAX=520
+SKILL_DESC_PER_MAX=100
+SKILL_DESC_CHARS_MAX=708
+# shellcheck disable=SC2329  # called by name through check below
+skill_catalog() {
+  SKILL_DESC_WORDS_MAX="$SKILL_DESC_WORDS_MAX" \
+  SKILL_DESC_PER_MAX="$SKILL_DESC_PER_MAX" \
+  SKILL_DESC_CHARS_MAX="$SKILL_DESC_CHARS_MAX" \
+  python3 - "$@" <<'EOF'
+import os
+import re
+import sys
+from pathlib import Path
+
+max_total = int(os.environ["SKILL_DESC_WORDS_MAX"])
+max_per = int(os.environ["SKILL_DESC_PER_MAX"])
+max_chars = int(os.environ["SKILL_DESC_CHARS_MAX"])
+total_words = 0
+bad = []
+for arg in sys.argv[1:]:
+    path = Path(arg)
+    text = path.read_text()
+    match = re.search(r"^description:\s*(.+)$", text, re.MULTILINE)
+    if match is None:
+        bad.append(f"{path}: frontmatter has no single-line description:")
+        continue
+    desc = match.group(1).strip().strip('"').strip("'")
+    words = len(desc.split())
+    chars = len(desc)
+    total_words += words
+    if words == 0:
+        bad.append(f"{path}: description is empty")
+    if words > max_per:
+        bad.append(f"{path}: description is {words} words (max {max_per})")
+    if chars > max_chars:
+        bad.append(f"{path}: description is {chars} chars (max {max_chars})")
+if total_words > max_total:
+    bad.append(f"skill catalog descriptions total {total_words} words (max {max_total})")
+for line in bad:
+    print(line)
+sys.exit(1 if bad else 0)
+EOF
+}
 
 # skills carry a semver; a body edit on top of origin/main without a version bump fails
 skills=()
@@ -158,6 +209,69 @@ sys.exit(1 if bad else 0)
 EOF
 }
 check "skill semver" "${#skills[@]}" skill_semver
+check "skill catalog" "${#skills[@]}" skill_catalog "${skills[@]}"
+
+# kit-router's route map must match every shipped skill directory (excluding kit-router/kit-help)
+# shellcheck disable=SC2329  # called by name through check below
+kit_router_coverage() {
+  python3 - "$@" <<'EOF'
+import re
+import sys
+from pathlib import Path
+
+router = Path("plugins/kit-router/skills/kit-router/SKILL.md")
+if not router.is_file():
+    print(f"missing {router}")
+    sys.exit(1)
+
+expected = {Path(arg).parent.name for arg in sys.argv[1:]} - {"kit-router", "kit-help"}
+if not expected:
+    print("kit-router coverage: no target skills discovered")
+    sys.exit(1)
+
+text = router.read_text()
+start_tag, end_tag = "<!-- route-map:start -->", "<!-- route-map:end -->"
+start, end = text.find(start_tag), text.find(end_tag)
+if start < 0 or end < 0 or end <= start:
+    print(f"{router}: missing or inverted {start_tag} / {end_tag} markers")
+    sys.exit(1)
+
+block = text[start + len(start_tag) : end]
+rows = [line.strip() for line in block.splitlines() if line.strip().startswith("|")]
+if len(rows) < 3:
+    print(f"{router}: route map has no data rows")
+    sys.exit(1)
+
+bad: list[str] = []
+mapped: set[str] = set()
+token_re = re.compile(r"^`([a-z0-9-]+)`$")
+for row in rows[2:]:
+    cells = [cell.strip() for cell in row.strip("|").split("|")]
+    if len(cells) < 2:
+        bad.append(f"{router}: malformed route-map row: {row}")
+        continue
+    match = token_re.fullmatch(cells[1])
+    if match is None:
+        bad.append(f"{router}: column 2 must be a bare backticked skill name, got {cells[1]!r}")
+        continue
+    skill = match.group(1)
+    if skill in mapped:
+        bad.append(f"{router}: duplicate skill {skill!r} in route map")
+    mapped.add(skill)
+
+missing = sorted(expected - mapped)
+extra = sorted(mapped - expected)
+if missing:
+    bad.append(f"{router}: shipped skill(s) missing from route map: {', '.join(missing)}")
+if extra:
+    bad.append(f"{router}: unknown/removed skill(s) in route map: {', '.join(extra)}")
+
+for line in bad:
+    print(line)
+sys.exit(1 if bad else 0)
+EOF
+}
+check "kit-router coverage" "${#skills[@]}" kit_router_coverage "${skills[@]}"
 
 # workflow files: actionlint also runs shellcheck on each run: block
 wf=()

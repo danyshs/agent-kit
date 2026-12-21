@@ -1,6 +1,6 @@
-# Ship provenance: rules 10-13
+# Ship provenance: rules 10-13, 20
 
-Load when shipping a CLI or daemon, when making a platform or off-by-default claim, when a live proof needs re-proving after edits, or when the system under test assembles its runtime from shipped components.
+Load when shipping a CLI or daemon, when porting or upgrading code across versions or codebases, when making a platform or off-by-default claim, when a live proof needs re-proving after edits, or when the system under test assembles its runtime from shipped components.
 
 ## 10. A live proof is bound to the code state it proved
 
@@ -31,3 +31,12 @@ A symptom in a system that assembles its own runtime from parts it unpacks or co
 - Check for reference-free self-signatures: a payload with no version resource sitting where versioned builds carry one, a byte size wildly off the component's real build. Each is a flag to investigate, never a proof.
 - Then run a hash census against a reference independent of the shipping pipeline, ideally the component's own build from source. Never another shipped copy: every pipeline, upstream included, can carry the same defect.
 - Incident: a poisoned system component matched all four application trees byte-identically, a pristine upstream clone included, matched no local build, and still cost days of display-server and compatibility-layer theories.
+
+## 20. Ported code never carries its old invariants across
+
+Moving or adapting code across versions or codebases (patch ports, dependency upgrades, upstream backports, "how the old build did it" transcriptions) is where silent preconditions break while compilation and stub tests stay green.
+
+- **Cite or do not claim.** A comment claiming parity with another codebase or build carries an exact `file:line` into that tree; otherwise state only what the code does here.
+- **Re-derive preconditions in the target tree.** Every dereferenced handle, context, or lock gets a target-tree citation (where the target initializes it) or an explicit guard. Compiling against a new upstream header never proves an inherited precondition still holds.
+- **Path-matched execution before ship.** A hunk touching a specific runtime or driver path ships only after a live run executes that exact path; a structurally blind control (such as a software stub driver that never enters the hardware fast-path) proves nothing about it.
+- Incident: a clean-room graphics-driver port copied a context dereference with an uncited parity comment into a newer upstream release where that context became lazily initialized. Compiles and stub-driver controls passed while production crashed NULL on the first frame.

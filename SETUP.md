@@ -52,13 +52,13 @@ Every rule is also a plain file in `rules/`. You can paste one into your own `~/
 |---|---|
 | `plugins/<name>/` | One folder per public plugin, each with a README. |
 | `personal/` | My own ergonomics plugins, kept here; not in the marketplace. |
-| `rules/` | Every always-on rule as a plain file (8 rules, 348 words together). |
+| `rules/` | Every always-on rule as a plain file (8 rules, 352 words together). |
 | `shared/guards/` | The authoring source of `guard.py` and `prices.json`; the plugin copies are synced from it. |
 | `scripts/sync-shared.sh` | Copies `shared/guards/` into both plugins and `rules/*.md` into the plugins' JSON copies. |
 | `.claude-plugin/marketplace.json` | The plugin list Claude Code installs from. |
 | `snippets/statusline.sh` | The optional status line. |
 | `bin/doctor` | Checks the tools the optional plugins need and lists what you installed. |
-| `lint.sh` | The lint gate CI runs: ruff, pyright, shellcheck, actionlint, the 400-word cap on all rules together, per-rule caps, the rule/skill sync checks, and the skill semver gate. |
+| `lint.sh` | The lint gate CI runs: ruff, pyright, shellcheck, actionlint, the 400-word cap on all rules together, per-rule and skill-catalog caps, the rule/skill sync checks, and the skill semver gate. |
 | `SNAPSHOT` | The Claude Code version this was last tested with. |
 | `tools/` | The eval and trajectory tools ([tools/README.md](tools/README.md)). |
 

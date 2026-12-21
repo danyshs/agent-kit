@@ -1,0 +1,9 @@
+{
+  "name": "diff-adversary",
+  "version": "0.1.0",
+  "description": "Execution-proven diff checks: blast-radius proves the one safety fact beyond the diff by running code, and interrogate tests a committed diff with runnable repros only.",
+  "author": {
+    "name": "danyshs"
+  },
+  "license": "Apache-2.0"
+}
