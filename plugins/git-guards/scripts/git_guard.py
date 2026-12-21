@@ -30,7 +30,7 @@ DENIALS_ESCALATE_AFTER = 3
 GH_PR_PATTERN = re.compile(r"\bgh\s+pr\s+(view|checks|status|diff|comment|review|list)\b")
 REPO_FLAG_PATTERN = re.compile(r"(--repo\b|(?:^|\s)-R\b)")
 PUSH_PATTERN = re.compile(r"\bgit\s+(?:-[A-Za-z]+\s+\S+\s+)*push\b")
-NO_VERIFY_PATTERN = re.compile(r"(--no-verify\b|(?:^|\s)-n(?:\s|$))")
+SEGMENT_SPLIT_PATTERN = re.compile(r"\s*(?:&&|\|\||[;|\n])\s*")
 BYPASS_TOKEN = "REVIEW_DONE=1"
 
 Record = dict[str, object]
@@ -161,15 +161,22 @@ def check_fork_pr(session_id: str, command: str, cwd: str) -> None:
 # -- gate 2: pre-push (--no-verify, and a branch's first push without a review stamp)
 
 
-def pushed_refspec(command: str) -> str | None:
-    """The refspec a push command names, else None (push the current branch)."""
-    words = command.split()
+def push_args(segment: str) -> list[str] | None:
+    """Tokens after `push` in one shell segment, or None if the segment is not a `git push`."""
+    if PUSH_PATTERN.search(segment) is None:
+        return None
+    words = segment.split()
     push_at = next((i for i, word in enumerate(words) if word == "push"), None)
     if push_at is None:
         return None
+    return words[push_at + 1 :]
+
+
+def pushed_refspec(args: list[str]) -> str | None:
+    """The refspec a push command names, else None (push the current branch)."""
     rest: list[str] = []
     skip_next = False
-    for word in words[push_at + 1 :]:
+    for word in args:
         if skip_next:
             skip_next = False
             continue
@@ -177,11 +184,19 @@ def pushed_refspec(command: str) -> str | None:
             skip_next = word in ("-C", "--git-dir", "--work-tree", "--repo", "-b")  # eats a path
             continue
         rest.append(word)
-    if not rest:
-        return None
-    if len(rest) == 1:
-        return None  # only a remote was named: push the current branch
+    if len(rest) < 2:
+        return None  # no remote or only a remote was named: push the current branch
     return rest[1]
+
+
+def has_push_flag(args: list[str], *flags: str) -> bool:
+    """True when any exact flag appears among the `git push` args (before `--`)."""
+    for word in args:
+        if word == "--":
+            return False
+        if word in flags:
+            return True
+    return False
 
 
 def refspec_branch(refspec: str) -> str | None:
@@ -200,13 +215,17 @@ def git_dir(cwd: str) -> Path | None:
     return path if path.is_absolute() else (Path(cwd) / path).resolve()
 
 
-def check_pre_push(session_id: str, command: str, cwd: str) -> None:
-    if PUSH_PATTERN.search(command) is None:
+def check_push_segment(session_id: str, segment: str, cwd: str) -> None:
+    args = push_args(segment)
+    if args is None:
         return
-    if BYPASS_TOKEN in command:
+    if BYPASS_TOKEN in segment:
         denial_clear(session_id, "pre_push")
         return
-    if NO_VERIFY_PATTERN.search(command) is not None:
+    if has_push_flag(args, "--dry-run", "-n"):
+        denial_clear(session_id, "pre_push")
+        return  # dry-run pushes nothing; -n on git push is --dry-run, not --no-verify
+    if has_push_flag(args, "--no-verify"):
         raise refusal_for(
             session_id,
             "pre_push",
@@ -216,11 +235,12 @@ def check_pre_push(session_id: str, command: str, cwd: str) -> None:
             " mode first, or prefix intentionally with 'REVIEW_DONE=1 git push"
             " --no-verify ...'",
         )
-    if re.search(r"(--delete\b|(?:^|\s)-d(?:\s|$))", command) is not None:
+    if has_push_flag(args, "--delete", "-d"):
         denial_clear(session_id, "pre_push")
         return
     status, out = run(["git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"], cwd)
-    branch = refspec_branch(pushed_refspec(command) or "") if pushed_refspec(command) else None
+    refspec = pushed_refspec(args)
+    branch = refspec_branch(refspec) if refspec else None
     if branch is None:
         branch = out.strip() if status == 0 else ""
     if branch in ("", "main", "master", "HEAD"):
@@ -264,8 +284,16 @@ def check_pre_push(session_id: str, command: str, cwd: str) -> None:
         ' git rev-parse HEAD > "$(git rev-parse --git-dir)/review-stamp"',
         f"refused (3rd consecutive denial): first push of '{branch}' unreviewed;"
         " fix: write the review stamp after reviewing, or prefix intentionally with"
-        f" 'REVIEW_DONE=1 git push ...'",
+        " 'REVIEW_DONE=1 git push ...'",
     )
+
+
+def check_pre_push(session_id: str, command: str, cwd: str) -> None:
+    if PUSH_PATTERN.search(command) is None:
+        return
+    # check each shell segment separately so `git commit -n && git push` cannot match -n on push
+    for segment in SEGMENT_SPLIT_PATTERN.split(command):
+        check_push_segment(session_id, segment, cwd)
 
 
 # -- entry
@@ -287,19 +315,64 @@ def read_hook_input() -> Record:
     return record
 
 
-def main() -> int:
-    try:
-        hook_input = read_hook_input()
+def parse_harness(argv: list[str]) -> str:
+    """Return 'agy' when invoked with `--harness agy`, else 'claude'."""
+    for idx, arg in enumerate(argv):
+        if arg == "--harness" and idx + 1 < len(argv) and argv[idx + 1] == "agy":
+            return "agy"
+        if arg == "--harness=agy":
+            return "agy"
+    return "claude"
+
+
+def first_workspace(hook_input: Record) -> str | None:
+    paths = hook_input.get("workspacePaths")
+    if isinstance(paths, list):
+        for item in cast("list[object]", paths):
+            if isinstance(item, str) and item:
+                return item
+    return None
+
+
+def extract_inputs(hook_input: Record, is_agy: bool) -> tuple[object, str, str]:
+    """(command, cwd, session_id) for either Antigravity or Claude Code hook payloads."""
+    if is_agy:
+        command = field(hook_input, "toolCall", "args", "CommandLine")
+        tool_cwd = field(hook_input, "toolCall", "args", "Cwd")
+        hook_cwd = field(hook_input, "cwd")
+        ws_cwd = first_workspace(hook_input)
+        cwd = next(
+            (v for v in (tool_cwd, hook_cwd, ws_cwd) if isinstance(v, str) and v),
+            ".",
+        )
+        session_value = hook_input.get("conversationId")
+    else:
         command = field(hook_input, "tool_input", "command")
         cwd_value = field(hook_input, "cwd")
-        session_value = hook_input.get("session_id")
-        if not isinstance(command, str) or not command:
-            return 0  # nothing to check; a refuse here would block every Bash call
         cwd = cwd_value if isinstance(cwd_value, str) and cwd_value else "."
-        session_id = session_value if isinstance(session_value, str) else "none"
+        session_value = hook_input.get("session_id")
+    session_id = session_value if isinstance(session_value, str) and session_value else "none"
+    return command, cwd, session_id
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    is_agy = parse_harness(args) == "agy"
+    try:
+        hook_input = read_hook_input()
+        if "toolCall" in hook_input:
+            is_agy = True
+        command, cwd, session_id = extract_inputs(hook_input, is_agy)
+        if not isinstance(command, str) or not command:
+            if is_agy:
+                print("{}")
+            return 0  # nothing to check; a refuse here would block every Bash/run_command call
         check_fork_pr(session_id, command, cwd)
         check_pre_push(session_id, command, cwd)
     except Refusal as refusal:
+        if is_agy:
+            print(json.dumps({"decision": "deny", "reason": f"git-guard: {refusal}"}))
+            return 0  # Antigravity treats non-zero exits as hook crashes that fail open
         print(f"git-guard: {refusal}", file=sys.stderr)
         return 2
     except Exception as error:  # noqa: BLE001 -- any crash is reported, never raised
@@ -308,7 +381,11 @@ def main() -> int:
             " fix: report this to the git-guards plugin",
             file=sys.stderr,
         )
+        if is_agy:
+            print("{}")
         return 0  # fail open for crashes: a broken checker must not block all pushes
+    if is_agy:
+        print("{}")
     return 0
 
 

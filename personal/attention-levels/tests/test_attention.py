@@ -150,6 +150,58 @@ class AttentionTest(unittest.TestCase):
         )
         self.assertEqual(done.stdout.strip(), "Attention level: Medium (hook error)")
 
+    # -- Antigravity (--harness agy) proto3 / PreInvocation contract
+
+    def run_agy(self, payload: object) -> tuple[dict[str, object], str]:
+        raw = payload if isinstance(payload, str) else json.dumps(payload)
+        env = dict(os.environ, HOME=self.home.name)
+        done = subprocess.run(
+            [sys.executable, "-I", str(ATTENTION), "--harness", "agy"],
+            input=raw,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout.strip()), done.stderr.strip()
+
+    def test_agy_pre_invocation_proto3_defaults_and_non_zero_skip(self) -> None:
+        # proto3 omits invocationNum=0 and empty lastUserInput
+        out, _ = self.run_agy({"conversationId": SESSION})
+        steps = out.get("injectSteps")
+        assert isinstance(steps, list) and len(steps) == 1
+        msg = steps[0]["systemMessage"]["systemMessage"]
+        self.assertIn("Attention level: Medium (default", msg)
+
+        # trigger in lastUserInput sets Low on invocationNum=0
+        out, _ = self.run_agy({"conversationId": SESSION, "invocationNum": 0, "lastUserInput": LOW})
+        msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("Attention level: Low (set by the user", msg)
+
+        # invocationNum > 0 emits empty JSON {}
+        out, _ = self.run_agy(
+            {"conversationId": SESSION, "invocationNum": 2, "lastUserInput": HIGH}
+        )
+        self.assertEqual(out, {})
+        self.assertEqual(self.levels(), ["MEDIUM", "LOW"])
+
+    def test_agy_malformed_stdin_and_error_marking(self) -> None:
+        out, _ = self.run_agy("{not json")
+        msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertEqual(msg, "Attention level: Medium (hook error)")
+
+        # corrupt level file marks `? error` using conversationId
+        self.level_file.parent.mkdir(parents=True)
+        self.level_file.write_text("2026-11-16T00:00:00Z BOGUS user\n", encoding="utf-8")
+        out, _ = self.run_agy({"conversationId": SESSION, "lastUserInput": "hi"})
+        self.assertEqual(
+            out["injectSteps"][0]["systemMessage"]["systemMessage"],
+            "Attention level: Medium (hook error)",
+        )
+        self.assertEqual(self.levels()[-1], "?")
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(AttentionTest)

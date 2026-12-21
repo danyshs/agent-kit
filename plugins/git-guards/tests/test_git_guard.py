@@ -7,8 +7,10 @@ of the script, with every git/gh subprocess faked so no real repository is touch
 
 from __future__ import annotations
 
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -17,6 +19,7 @@ import unittest
 from pathlib import Path
 from types import ModuleType
 from typing import cast
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE.parent / "scripts"
@@ -194,6 +197,22 @@ class GitGuard(unittest.TestCase):
         status, stderr = self.check("REVIEW_DONE=1 git push --no-verify origin topic")
         self.assertEqual((status, stderr), (0, ""))
 
+    def test_dry_run_push_allowed_and_compound_commit_n_cannot_bypass(self) -> None:
+        self.git_head()
+        # -n on git push means --dry-run (not --no-verify) and pushes nothing
+        status, stderr = self.check("git push -n origin topic")
+        self.assertEqual((status, stderr), (0, ""))
+        status, stderr = self.check("git push --dry-run origin topic")
+        self.assertEqual((status, stderr), (0, ""))
+        # compound command: -n on git commit must NOT bypass the subsequent git push
+        status, stderr = self.check("git commit -n -m 'wip' && git push origin topic")
+        self.assertEqual(status, 2)
+        self.assertIn("no review stamp for HEAD (abc123de)", stderr)
+        # compound command: dry-run followed by real push must still refuse the real push
+        status, stderr = self.check("git push -n origin topic && git push origin topic")
+        self.assertEqual(status, 2)
+        self.assertIn("no review stamp for HEAD (abc123de)", stderr)
+
     # 10. the 3rd consecutive denial names the bypass and resets after a pass
 
     def test_third_denial_escalates_and_resets_after_a_pass(self) -> None:
@@ -224,6 +243,68 @@ class GitGuard(unittest.TestCase):
         self.assertEqual(counts["counts"]["fork_pr"], 0)
         fourth = self.check("gh pr view 111")  # default check fails again
         self.assertNotIn("3rd consecutive denial", fourth[1])
+
+    # 11. Antigravity (--harness agy) protocol: exit 0 + strict protojson, toolCall.args.Cwd
+
+    def check_agy(
+        self, payload: object, harness_flag: bool = True
+    ) -> tuple[int, dict[str, object], str]:
+        raw = payload if isinstance(payload, str) else json.dumps(payload)
+        stdin = mock.Mock(buffer=io.BytesIO(raw.encode("utf-8")))
+        stdout, stderr = io.StringIO(), io.StringIO()
+        argv = ["--harness", "agy"] if harness_flag else []
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(sys, "stdin", stdin))
+            stack.enter_context(mock.patch.object(sys, "stdout", stdout))
+            stack.enter_context(mock.patch.object(sys, "stderr", stderr))
+            status = cast(int, self.guard.main(argv))
+        return (
+            status,
+            cast("dict[str, object]", json.loads(stdout.getvalue().strip())),
+            stderr.getvalue(),
+        )
+
+    def test_agy_allow_deny_and_cross_repo_cwd(self) -> None:
+        seen_cwds: list[str] = []
+
+        def fake_run(command: list[str], cwd: str) -> tuple[int, str]:
+            seen_cwds.append(cwd)
+            if command[:3] == ["git", "-C", "/other/repo"] and command[3:] == ["remote"]:
+                return 0, "origin\nupstream\n"
+            return 1, ""
+
+        with mock.patch.object(self.guard, "run", side_effect=fake_run):
+            status, out, _ = self.check_agy(
+                {
+                    "conversationId": self.session,
+                    "cwd": "/main/workspace",
+                    "workspacePaths": ["/main/workspace"],
+                    "toolCall": {
+                        "name": "run_command",
+                        "args": {"CommandLine": "gh pr view 5", "Cwd": "/other/repo"},
+                    },
+                }
+            )
+        self.assertEqual(status, 0)
+        self.assertEqual(out.get("decision"), "deny")
+        self.assertIn("git-guard: refused:", str(out.get("reason")))
+        self.assertIn("/other/repo", seen_cwds)
+
+        # allow path emits empty JSON object + exit 0
+        status, out, _ = self.check_agy(
+            {
+                "conversationId": self.session,
+                "cwd": "/main/workspace",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest"}},
+            }
+        )
+        self.assertEqual((status, out), (0, {}))
+
+    def test_agy_malformed_stdin_emits_protojson_deny(self) -> None:
+        status, out, _ = self.check_agy("{broken json", harness_flag=True)
+        self.assertEqual(status, 0)
+        self.assertEqual(out.get("decision"), "deny")
+        self.assertIn("not JSON", str(out.get("reason")))
 
 
 if __name__ == "__main__":

@@ -95,12 +95,38 @@ def append_level(level_file: Path, lines: list[str], level: str, source: str) ->
         handle.write(f"{now} {level} {source}\n")
 
 
-def decide(hook_input: dict[str, object]) -> str:
-    """Updates the level file and returns the line for the agent's context."""
-    session = hook_input.get("session_id")
+def parse_harness(argv: list[str]) -> str:
+    for idx, arg in enumerate(argv):
+        if arg == "--harness" and idx + 1 < len(argv) and argv[idx + 1] == "agy":
+            return "agy"
+        if arg == "--harness=agy":
+            return "agy"
+    return "claude"
+
+
+def agy_step_json(line: str) -> str:
+    return json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": line}}]})
+
+
+def decide(hook_input: dict[str, object], is_agy: bool = False) -> str | None:
+    """Updates the level file and returns the line for the agent's context (None to skip)."""
+    if is_agy:
+        inv_raw = hook_input.get("invocationNum")
+        # proto3 omits default zero ints; non-zero invocations are mid-turn follow-ups
+        inv_num = 0 if inv_raw is None else inv_raw
+        if isinstance(inv_num, bool) or not isinstance(inv_num, int):
+            raise TypeError(f"bad invocationNum: {inv_num!r}")
+        if inv_num != 0:
+            return None
+        session = hook_input.get("conversationId")
+        prompt_raw = hook_input.get("lastUserInput")
+        # proto3 omits empty strings
+        prompt: object = "" if prompt_raw is None else prompt_raw
+    else:
+        session = hook_input.get("session_id")
+        prompt = hook_input.get("prompt")
     if not isinstance(session, str) or not SESSION_ID_PATTERN.fullmatch(session):
         raise ValueError(f"bad session_id: {session!r}")
-    prompt = hook_input.get("prompt")
     if not isinstance(prompt, str):
         raise TypeError("hook input has no prompt")
     level_file = attention_dir() / session
@@ -124,7 +150,8 @@ def mark_error(raw: bytes) -> None:
         decoded: object = json.loads(raw.decode("utf-8"))
         if not isinstance(decoded, dict):
             return
-        session = cast(dict[str, object], decoded).get("session_id")
+        payload = cast(dict[str, object], decoded)
+        session = payload.get("session_id") or payload.get("conversationId")
         if isinstance(session, str) and SESSION_ID_PATTERN.fullmatch(session):
             level_file = attention_dir() / session
             append_level(level_file, read_lines(level_file), "?", "error")
@@ -132,7 +159,9 @@ def mark_error(raw: bytes) -> None:
         print(f"attention: could not mark the error: {error}", file=sys.stderr)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    is_agy = parse_harness(args) == "agy"
     raw = sys.stdin.buffer.read(STDIN_BYTES_MAX + 1)
     try:
         if len(raw) > STDIN_BYTES_MAX:
@@ -140,10 +169,18 @@ def main() -> int:
         decoded: object = json.loads(raw.decode("utf-8"))
         if not isinstance(decoded, dict):
             raise TypeError("hook input is not a JSON object")
-        print(decide(cast(dict[str, object], decoded)))
+        payload = cast(dict[str, object], decoded)
+        if "conversationId" in payload and "session_id" not in payload:
+            is_agy = True
+        line = decide(payload, is_agy=is_agy)
+        if is_agy:
+            print("{}" if line is None else agy_step_json(line))
+        elif line is not None:
+            print(line)
     except Exception as error:  # noqa: BLE001 - any failure falls back to Medium, loudly
         print(f"attention: {error}", file=sys.stderr)
-        print("Attention level: Medium (hook error)")
+        fallback = "Attention level: Medium (hook error)"
+        print(agy_step_json(fallback) if is_agy else fallback)
         mark_error(raw)
     return 0
 

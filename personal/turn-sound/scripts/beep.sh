@@ -11,9 +11,17 @@ base_hz=880      # A5, the middle slot
 length_s=0.9
 rate_hz=48000
 
-session=$(jq -r '.session_id // "default"' 2>/dev/null || echo default)
+harness=claude
+if [ "${1:-}" = "--harness" ] && [ "${2:-}" = "agy" ]; then
+	harness=agy
+elif [ "${1:-}" = "--harness=agy" ]; then
+	harness=agy
+fi
+
+session=$(jq -r '.session_id // .conversationId // "default"' 2>/dev/null || echo default)
 session=$(printf '%s' "$session" | tr -cd 'A-Za-z0-9-')
 [ -n "$session" ] || session=default
+[ "$harness" = "agy" ] && printf '{}\n'
 
 seed=$(printf '%s' "$session" | cksum | cut -d' ' -f1)
 half=$((seed % span - span / 2))
@@ -22,7 +30,7 @@ shape=$((seed / span % shape_count))
 
 # no ffmpeg (so no ffplay either): Apple's chime on a Mac, else silence
 fallback() {
-	command -v afplay >/dev/null 2>&1 && exec afplay /System/Library/Sounds/Glass.aiff
+	command -v afplay >/dev/null 2>&1 && exec afplay /System/Library/Sounds/Glass.aiff </dev/null >/dev/null 2>&1
 	exit 0
 }
 command -v ffmpeg >/dev/null 2>&1 || fallback
@@ -60,7 +68,7 @@ if [ ! -f "$out" ]; then
 	# tmp + mv: Stop and Notification can fire at once and race on the cache
 	tmp="$dir/$session.$$.aiff"
 	if ffmpeg -nostdin -loglevel error -y \
-		-f lavfi -i "aevalsrc='$e':s=$rate_hz:d=$length_s" "$tmp"; then
+		-f lavfi -i "aevalsrc='$e':s=$rate_hz:d=$length_s" "$tmp" >/dev/null; then
 		mv -f "$tmp" "$out"
 	else
 		rm -f "$tmp"

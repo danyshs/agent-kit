@@ -27,8 +27,8 @@ the command passes `--repo` itself. `GH_FORK_OK=1` overrides for a one-off.
   (The repo's `lint.sh` gate or your own review flow writes this. A stamp voids itself
   the moment HEAD moves: push → commit → push needs a fresh review.)
 
-Branch pushes to `main`/`master`, branches that already have an upstream, and
-refspec deletes never trip the gate.
+Branch pushes to `main`/`master`, branches that already have an upstream, dry runs
+(`-n`/`--dry-run`), and refspec deletes never trip the gate.
 
 ## Terminal pushes
 
