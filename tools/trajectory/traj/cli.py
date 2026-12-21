@@ -14,8 +14,19 @@ from pathlib import Path
 from typing import Final
 
 from traj.common import NAME_RE, SESSION_ID_RE
-from traj.corrections import counts_line, render, scan
+from traj.corrections import (
+    Coverage as CorrectionCoverage,
+)
+from traj.corrections import (
+    Entry,
+    counts_line,
+    merge_scans,
+    render,
+    scan,
+    scan_antigravity,
+)
 from traj.limits import (
+    ANTIGRAVITY_BRAIN_DEFAULT,
     BACKUP_DIR_DEFAULT,
     CLAUDE_PROJECTS_DEFAULT,
     CLI_BYTES_MAX,
@@ -28,6 +39,7 @@ from traj.limits import (
     STAMP_CHARS_MAX,
 )
 from traj.quality import check_quality
+from traj.reader_antigravity import find_antigravity_sessions, read_antigravity_session
 from traj.reader_claude import find_claude_sessions, read_claude_session
 from traj.reader_kiro import find_kiro_sessions, read_kiro_session
 from traj.report import Coverage, render_coverage, render_fleet, render_session, status_line
@@ -54,27 +66,29 @@ HARNESS_CHOICES: Final = (*HARNESSES, "all")  # Claude Code is the primary sourc
 STAMP_CHARS_MAX_: Final = STAMP_CHARS_MAX  # re-export for tests
 
 BUILD_USAGE: Final = (
-    "usage: traj build [--harness claude|kiro|all] [--force] [--projects DIR] [--home DIR] "
-    "[--events-dir DIR] "
+    "usage: traj build [--harness claude|kiro|antigravity|all] [--force] [--projects DIR] "
+    "[--home DIR] [--brain DIR] [--events-dir DIR] "
     "[--state-dir DIR] [--backup-dir DIR] [--sessions-max N] [--lines-max N] [--bytes-max N] "
     "[--stamp TEXT]"
 )
 REPORT_USAGE: Final = (
-    "usage: traj report (--fleet | --session UUID) [--harness claude|kiro|all] "
+    "usage: traj report (--fleet | --session UUID) [--harness claude|kiro|antigravity|all] "
     "[--detectors default|all] [--since YYYY-MM-DD] [--workspace LABEL] "
     "[--events-dir DIR] [--out FILE] [--stamp TEXT]"
 )
 COVERAGE_USAGE: Final = (
-    "usage: traj coverage [--harness claude|kiro|all] [--events-dir DIR] [--stamp TEXT]"
+    "usage: traj coverage [--harness claude|kiro|antigravity|all] [--events-dir DIR] [--stamp TEXT]"
 )
 CORRECTIONS_USAGE: Final = (
-    "usage: traj corrections --out FILE [--projects DIR] [--since YYYY-MM-DD]"
+    "usage: traj corrections --out FILE [--harness claude|antigravity|all] "
+    "[--projects DIR] [--brain DIR] [--since YYYY-MM-DD]"
 )
+CORRECTIONS_HARNESS_CHOICES: Final = ("claude", "antigravity", "all")
 CORRECTIONS_DAYS_DEFAULT: Final = 7
 
 BUILD_VALUE_FLAGS: Final = frozenset(
-    "--harness --projects --home --events-dir --state-dir --backup-dir --sessions-max --lines-max "
-    "--bytes-max --stamp".split()
+    "--harness --projects --home --brain --events-dir --state-dir --backup-dir --sessions-max "
+    "--lines-max --bytes-max --stamp".split()
 )
 BUILD_INT_FLAG_CAPS: Final = {
     "--sessions-max": SESSIONS_MAX,
@@ -85,7 +99,7 @@ REPORT_VALUE_FLAGS: Final = frozenset(
     "--session --harness --detectors --since --workspace --events-dir --out --stamp".split()
 )
 COVERAGE_VALUE_FLAGS: Final = frozenset("--harness --events-dir --stamp".split())
-CORRECTIONS_VALUE_FLAGS: Final = frozenset("--out --projects --since".split())
+CORRECTIONS_VALUE_FLAGS: Final = frozenset("--out --harness --projects --brain --since".split())
 
 
 def _flag_pairs(argv: list[str], value_flags: frozenset[str]) -> dict[str, str] | str:
@@ -165,6 +179,8 @@ def parse_corrections_args(argv: list[str]) -> dict[str, str] | str:
         return CORRECTIONS_USAGE
     if not options.get("--out"):
         return CORRECTIONS_USAGE
+    if options.get("--harness", "claude") not in CORRECTIONS_HARNESS_CHOICES:
+        return CORRECTIONS_USAGE
     since = options.get("--since")
     if since is not None:
         try:
@@ -222,7 +238,9 @@ def _skip(counts: Counter[str], skips: list[Skip], skip: Skip) -> None:
 def _read(ref: SessionRef, lines_max: int, bytes_max: int) -> SessionData | Skip:
     if ref.harness == "claude":
         return read_claude_session(ref, lines_max, bytes_max)
-    assert ref.harness == "kiro", "two readers"
+    if ref.harness == "antigravity":
+        return read_antigravity_session(ref, lines_max, bytes_max)
+    assert ref.harness == "kiro", "three readers"
     return read_kiro_session(ref, lines_max, bytes_max)
 
 
@@ -242,6 +260,12 @@ def _find_refs(options: dict[str, str], sessions_max: int) -> list[SessionRef] |
         # a machine without Kiro is normal now; a missing store is not an error under "all"
         if isinstance(found, str) and not (harness == "all" and not (home / "sessions").exists()):
             return f"kiro: {found}"
+        refs.extend(found if isinstance(found, list) else [])
+    if harness in ("antigravity", "all"):
+        brain = Path(options.get("--brain", ANTIGRAVITY_BRAIN_DEFAULT)).expanduser()
+        found = find_antigravity_sessions(brain, sessions_max)
+        if isinstance(found, str) and not (harness == "all" and not brain.exists()):
+            return f"antigravity: {found}"
         refs.extend(found if isinstance(found, list) else [])
     if len(refs) > sessions_max:
         return f"over {sessions_max} sessions"
@@ -526,7 +550,9 @@ def run_coverage(options: dict[str, str]) -> tuple[list[str], int]:
 def run_corrections(options: dict[str, str]) -> tuple[list[str], int]:
     """`corrections`: write the list to --out; stdout is the counts line only, never a quote."""
     out_path = Path(options["--out"]).expanduser()
+    harness = options.get("--harness", "claude")
     projects = Path(options.get("--projects", CLAUDE_PROJECTS_DEFAULT)).expanduser()
+    brain = Path(options.get("--brain", ANTIGRAVITY_BRAIN_DEFAULT)).expanduser()
     until = datetime.now().astimezone()
     since_day = (
         date.fromisoformat(options["--since"])
@@ -538,10 +564,19 @@ def run_corrections(options: dict[str, str]) -> tuple[list[str], int]:
         return [f"error: {out_path} exists; nothing overwritten"], EXIT_BAD
     if since > until:
         return ["error: --since is in the future"], EXIT_BAD
-    scanned = scan(projects, since, until)
-    if isinstance(scanned, str):
-        return [f"error: {scanned}"], EXIT_BAD
-    entries, coverage = scanned
+    parts: list[tuple[list[Entry], CorrectionCoverage]] = []
+    if harness in ("claude", "all"):
+        scanned = scan(projects, since, until)
+        if isinstance(scanned, str):
+            return [f"error: {scanned}"], EXIT_BAD
+        parts.append(scanned)
+    if harness in ("antigravity", "all"):
+        scanned = scan_antigravity(brain, since, until)
+        if isinstance(scanned, str) and not (harness == "all" and not brain.exists()):
+            return [f"error: {scanned}"], EXIT_BAD
+        if not isinstance(scanned, str):
+            parts.append(scanned)
+    entries, coverage = parts[0] if len(parts) == 1 else merge_scans(parts)
     try:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(render(entries, coverage, since, until), encoding="utf-8")

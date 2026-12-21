@@ -1,5 +1,6 @@
-"""Small helpers shared by readers, store and report. Four are copies of evals/lib/miner.py
-(args_hash, exit_code_from_tail, read_events, is_eval_traffic); tests/test_common.py pins them."""
+"""Small helpers shared by readers, store and report. Six are copies of evals/lib/miner.py
+(args_hash, exit_code_from_tail, read_events, is_eval_traffic, unwrap_arg, pair_antigravity_calls);
+tests/test_common.py pins them."""
 
 from __future__ import annotations
 
@@ -132,3 +133,50 @@ def is_eval_traffic(cwds: Sequence[object], eval_roots: Sequence[Path]) -> bool:
         if any(real == root or real.is_relative_to(root) for root in eval_roots):
             return True
     return False
+
+
+def unwrap_arg(value: object) -> str:
+    """Decode Antigravity's JSON-encoded string arg value; non-strings read as empty."""
+    if not isinstance(value, str):
+        return ""
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        try:
+            decoded: object = json.loads(value)
+            if isinstance(decoded, str):
+                return decoded
+        except ValueError:
+            pass
+    return value
+
+
+def pair_antigravity_calls(
+    calls: Sequence[dict[str, object]], generics: Sequence[dict[str, object]]
+) -> list[tuple[int, dict[str, object], dict[str, object] | None]]:
+    """Pair PLANNER_RESPONSE tool_calls with consecutive GENERIC rows.
+
+    GENERIC carries no call_id; when a mixed parallel batch has exit_code on GENERIC rows misaligned
+    from run_command calls, match exit_code rows to run_command first, then pair leftovers in order.
+    """
+    n_calls, n_gen = len(calls), len(generics)
+    assert n_calls >= 0 and n_gen >= 0, "non-negative counts"
+    paired: list[dict[str, object] | None] = [None] * n_calls
+    used_gen: set[int] = set()
+    used_call: set[int] = set()
+    shell_idxs = [i for i, c in enumerate(calls) if as_str(c.get("name")) == "run_command"]
+    rc_idxs = [
+        j
+        for j, g in enumerate(generics)
+        if isinstance(g.get("exit_code"), int) and not isinstance(g.get("exit_code"), bool)
+    ]
+    if shell_idxs and rc_idxs:
+        for ci, gi in zip(shell_idxs, rc_idxs, strict=False):
+            paired[ci] = generics[gi]
+            used_call.add(ci)
+            used_gen.add(gi)
+    rem_calls = [i for i in range(n_calls) if i not in used_call]
+    rem_gens = [j for j in range(n_gen) if j not in used_gen]
+    for ci, gi in zip(rem_calls, rem_gens, strict=False):
+        paired[ci] = generics[gi]
+    result = [(idx, calls[idx], paired[idx]) for idx in range(n_calls)]
+    assert len(result) == n_calls, "one output per call"
+    return result

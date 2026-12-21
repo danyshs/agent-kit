@@ -38,9 +38,11 @@ class Env:
         for case in cases:
             shutil.copytree(FIXTURES / case, self.home / "sessions", dirs_exist_ok=True)
         (self.home / "sessions").mkdir(parents=True, exist_ok=True)
-        # never the live ~/.claude/projects: an empty scratch store unless a test fills it
+        # never the live ~/.claude/projects or ~/.gemini/antigravity/brain
         self.projects = self.root / "projects"
         self.projects.mkdir()
+        self.brain = self.root / "brain"
+        self.brain.mkdir()
         self.events = self.root / "out" / "events"
         self.backup = self.root / "backup"
 
@@ -51,6 +53,8 @@ class Env:
             str(self.home),
             "--projects",
             str(self.projects),
+            "--brain",
+            str(self.brain),
             "--events-dir",
             str(self.events),
             "--backup-dir",
@@ -271,6 +275,55 @@ class BuildTest(unittest.TestCase):
             self.assertTrue(env.file().is_file())
             self.assertIn("| seen | 2 |", out)
             code, out, _ = env.build("--harness", "claude", "--force")
+            self.assertIn("| seen | 1 |", out)
+
+    def test_builds_antigravity_and_exempts_missing_brain_under_all(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Env(tmp)
+            env.brain.rmdir()
+            code, out, _ = env.build()
+            self.assertEqual(code, 0, out)
+            self.assertIn("| seen | 0 |", out)
+            code, out, _ = env.build("--harness", "antigravity")
+            self.assertEqual(code, 1)
+            self.assertIn("antigravity:", out)
+            # now populate one Antigravity session
+            cid = "aaaaaaaa-1111-4111-8111-111111111111"
+            tpath = env.brain / cid / ".system_generated" / "logs" / "transcript.jsonl"
+            tpath.parent.mkdir(parents=True)
+            events = [
+                {
+                    "type": "USER_INPUT",
+                    "created_at": "2026-12-20T10:00:00.000Z",
+                    "content": "hello",
+                },
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-20T10:00:01.000Z",
+                    "model": "gemini-4-neon-medium",
+                    "input_tokens": 100,
+                    "output_tokens": 20,
+                    "tool_calls": [
+                        {
+                            "name": "run_command",
+                            "args": {
+                                "CommandLine": '"pytest"',
+                                "Cwd": '"/Users/d/dev/agent-kit"',
+                            },
+                        }
+                    ],
+                },
+                {
+                    "type": "GENERIC",
+                    "created_at": "2026-12-20T10:00:02.000Z",
+                    "status": "DONE",
+                    "exit_code": 0,
+                },
+            ]
+            tpath.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+            code, out, _ = env.build("--harness", "antigravity")
+            self.assertEqual(code, 0, out)
+            self.assertTrue((env.events / "antigravity" / f"{cid}.jsonl").is_file())
             self.assertIn("| seen | 1 |", out)
 
     def test_unwritable_events_dir_is_a_fatal_error_line(self) -> None:

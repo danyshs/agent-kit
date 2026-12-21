@@ -623,8 +623,10 @@ def _check_step(step: StepRecord, harness: str) -> str | None:
         return "target_hash is only for read and write steps, as 12 hex"
     if step.shape is not None and step.tool_class != "shell":
         return "shape is only for shell steps"
-    if step.exit_code is not None and (step.tool_class != "shell" or harness != "kiro"):
-        return "exit_code is only for Kiro shell steps"
+    if step.exit_code is not None and (
+        step.tool_class != "shell" or harness not in ("kiro", "antigravity")
+    ):
+        return "exit_code is only for Kiro and Antigravity shell steps"
     if harness == "kiro" and step.dispatch_group is not None:
         return "Kiro steps carry no dispatch_group"
     if harness == "claude" and step.permission_wait_ms is not None:

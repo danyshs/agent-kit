@@ -33,8 +33,12 @@ RULE_VERSION: Final = 1
 OTHER: Final = "(other)"
 
 # closed vocabularies
-HARNESSES: Final = ("kiro", "claude")
-TREES: Final = {"kiro": ("interactive", "workflow"), "claude": ("main",)}
+HARNESSES: Final = ("kiro", "claude", "antigravity")
+TREES: Final = {
+    "kiro": ("interactive", "workflow"),
+    "claude": ("main",),
+    "antigravity": ("main",),
+}
 TOOL_CLASSES: Final = ("read", "write", "shell", "search", "web", "skill", "agent", "other")
 # frozen after the stage 1 re-read of the Claude fields (stage_notes/stage1.md)
 STATUS_VALUES: Final = ("ok", "error", "denied", "cancelled", "unpaired")
@@ -61,6 +65,7 @@ BACKUP_DIR_DEFAULT: Final = "~/.traj-backup/events"
 
 # v2 step 1: the weekly correction list (docs/designs/trajectory-analysis/v2/design_draft.md)
 CLAUDE_PROJECTS_DEFAULT: Final = "~/.claude/projects"
+ANTIGRAVITY_BRAIN_DEFAULT: Final = "~/.gemini/antigravity/brain"
 CORRECTION_FILES_MAX: Final = 20_000  # 101 on 2026-11-15; a year at 365-day retention fits
 CORRECTION_QUOTE_CHARS_MAX: Final = 200
 CORRECTION_TEXT_CHARS_MAX: Final = 400  # longer typed messages are briefs, not corrections
@@ -124,23 +129,41 @@ CLAUDE_IGNORED_TYPES: Final = frozenset(
 CLAUDE_MALFORMED_MAX_PERCENT: Final = 1
 CLAUDE_HEAD_LINES_MAX: Final = 256  # cwd and timestamp sit in the first few lines
 CLAUDE_HEAD_BYTES_MAX: Final = 1_048_576
+ANTIGRAVITY_IGNORED_TYPES: Final = frozenset({"SYSTEM_MESSAGE", "CHECKPOINT", "ERROR_MESSAGE"})
+ANTIGRAVITY_MALFORMED_MAX_PERCENT: Final = 1
 
 # keyed on the cleaned tool name; any other name is `other`
 TOOL_CLASS: Final = {
     **dict.fromkeys(("read_file", "read_files", "Read"), "read"),
     **dict.fromkeys(
-        ("str_replace", "fs_write", "fs_append", "delete_file", "Edit", "Write"), "write"
+        (
+            "str_replace",
+            "fs_write",
+            "fs_append",
+            "delete_file",
+            "Edit",
+            "Write",
+            "edit_file",
+            "write_file",
+        ),
+        "write",
     ),
-    **dict.fromkeys(("execute_bash", "Bash"), "shell"),
+    **dict.fromkeys(("execute_bash", "Bash", "run_command"), "shell"),
     **dict.fromkeys(
         ("grep_search", "file_search", "list_directory", "code", "Grep", "Glob", "ToolSearch"),
         "search",
     ),
-    **dict.fromkeys(("web_fetch", "remote_web_search", "WebFetch", "WebSearch"), "web"),
+    **dict.fromkeys(
+        ("web_fetch", "remote_web_search", "WebFetch", "WebSearch", "search_web"), "web"
+    ),
     **dict.fromkeys(("disclose_context", "load_resource", "tool_load", "Skill"), "skill"),
     **dict.fromkeys(
         (
             "invoke_sub_agent",
+            "invoke_subagent",
+            "define_subagent",
+            "manage_subagents",
+            "swarm",
             "orchestrate_subagent",
             "subagent_coder",
             "subagent_planner",

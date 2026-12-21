@@ -9,11 +9,12 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path
 from typing import Final, Literal
 
-from traj.common import as_dict, as_list, as_str, is_eval_traffic
+from traj.common import SESSION_ID_RE, as_dict, as_list, as_str, is_eval_traffic
 from traj.limits import (
     CORRECTION_ENTRIES_MAX,
     CORRECTION_FILES_MAX,
@@ -21,7 +22,9 @@ from traj.limits import (
     CORRECTION_TEXT_CHARS_MAX,
     FILE_BYTES_MAX,
     LINES_PER_FILE_MAX,
+    OTHER,
 )
+from traj.reader_antigravity import derive_session_workspace, read_subagent_meta
 
 Kind = Literal["stop", "tool_use", "correction", "maybe"]
 KINDS: Final[tuple[Kind, ...]] = ("stop", "tool_use", "correction", "maybe")
@@ -43,6 +46,7 @@ EVAL_ROOT_NAMES: Final = ("/tmp",)  # same rule as the readers: a session run un
 # Claude Code appends this to rejection feedback; it is not the user's words
 HARNESS_NOTE: Final = "Note: The user's next message"
 PASTED: Final = re.compile(r"<pasted_content[^>]*>.*?(</pasted_content[^>]*>|\Z)", re.DOTALL)
+USER_REQUEST: Final = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,7 @@ class Coverage:
     repeats: int = 0
     oldest: datetime | None = None
     truncated: int = 0
+    mtime_fallbacks: int = 0
 
 
 @dataclass
@@ -254,6 +259,137 @@ def scan(projects: Path, since: datetime, until: datetime) -> tuple[list[Entry],
     return kept, coverage
 
 
+def _ag_stamp(record: dict[str, object]) -> datetime | None:
+    stamp = record.get("created_at")
+    if not isinstance(stamp, str):
+        return None
+    try:
+        when = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return when if when.tzinfo is not None else None
+
+
+def _read_antigravity_file(
+    sess_dir: Path, path: Path, coverage: Coverage, eval_roots: list[Path]
+) -> list[Entry]:
+    ws_label, _, eval_root = derive_session_workspace(sess_dir)
+    if eval_root and is_eval_traffic((eval_root,), eval_roots):
+        coverage.evals += 1
+        return []
+    project = ws_label if (ws_label and ws_label != OTHER) else sess_dir.name[:8]
+    try:
+        stat = path.stat()
+    except OSError:
+        return []
+    if stat.st_size > FILE_BYTES_MAX:
+        coverage.cut += 1
+        return []
+    fallback_when = datetime.fromtimestamp(stat.st_mtime, tz=UTC)
+    state = _FileState()
+    with path.open(encoding="utf-8", errors="replace") as handle:
+        for number, raw in enumerate(handle, start=1):
+            if number > LINES_PER_FILE_MAX:
+                coverage.cut += 1
+                break
+            try:
+                record = as_dict(json.loads(raw))
+            except json.JSONDecodeError:
+                continue
+            ev_type = as_str(record.get("type"))
+            is_cancel = record.get("status") == "CANCELED"
+            is_user = ev_type == "USER_INPUT"
+            if not is_cancel and not is_user:
+                continue
+            when = _ag_stamp(record)
+            if when is None:
+                when = fallback_when
+                coverage.mtime_fallbacks += 1
+            if coverage.oldest is None or when < coverage.oldest:
+                coverage.oldest = when
+            if is_cancel:
+                state.pending.append(_Pending(when, number, "stop", False))
+                continue
+            raw_text = as_str(record.get("content"))
+            match = USER_REQUEST.search(raw_text)
+            text = match.group(1) if match is not None else raw_text
+            if not text.strip():
+                continue
+            if text.startswith("<"):
+                continue  # system-injected context summaries are not user follow-ups
+            if state.pending:
+                _flush(state, project, path, text, number)
+            else:
+                kind = classify(text)
+                if kind in ("correction", "maybe"):
+                    state.entries.append(Entry(when, project, path, number, kind, text))
+    _flush(state, project, path, NO_FOLLOW_UP, None)
+    assert not state.pending
+    return _drop_repeats(state.entries, coverage)
+
+
+def scan_antigravity(
+    brain_dir: Path, since: datetime, until: datetime
+) -> tuple[list[Entry], Coverage] | str:
+    """Top-level Antigravity transcripts under `brain_dir`, newest first."""
+    assert since.tzinfo is not None and until.tzinfo is not None, "aware datetimes only"
+    if not brain_dir.is_dir():
+        return f"brain folder not found: {brain_dir}"
+    dirs = sorted(islice(brain_dir.iterdir(), CORRECTION_FILES_MAX + 1))
+    if len(dirs) > CORRECTION_FILES_MAX:
+        return f"{len(dirs)} transcripts, over the cap of {CORRECTION_FILES_MAX}"
+    by_id: dict[str, tuple[Path, Path]] = {}
+    child_ids: set[str] = set()
+    for sess_dir in dirs:
+        if not sess_dir.is_dir() or SESSION_ID_RE.fullmatch(sess_dir.name) is None:
+            continue
+        transcript = sess_dir / ".system_generated" / "logs" / "transcript.jsonl"
+        if not transcript.is_file():
+            continue
+        by_id[sess_dir.name] = (sess_dir, transcript)
+        kids, _ = read_subagent_meta(sess_dir)
+        child_ids.update(kids)
+    top_level = [
+        (sdir, path) for cid, (sdir, path) in sorted(by_id.items()) if cid not in child_ids
+    ]
+    eval_roots = [Path(root).resolve() for root in EVAL_ROOT_NAMES]
+    coverage = Coverage(files=len(top_level))
+    entries: list[Entry] = []
+    for sdir, path in top_level:
+        entries.extend(
+            e
+            for e in _read_antigravity_file(sdir, path, coverage, eval_roots)
+            if since <= e.when <= until
+        )
+    entries.sort(key=lambda e: (-e.when.timestamp(), str(e.path), e.line))
+    coverage.truncated = max(0, len(entries) - CORRECTION_ENTRIES_MAX)
+    kept = entries[:CORRECTION_ENTRIES_MAX]
+    assert len(kept) + coverage.truncated == len(entries)
+    return kept, coverage
+
+
+def merge_scans(scans: list[tuple[list[Entry], Coverage]]) -> tuple[list[Entry], Coverage]:
+    """Combine multiple harness correction scans under one shared CORRECTION_ENTRIES_MAX cap."""
+    entries: list[Entry] = []
+    cov = Coverage()
+    for part_entries, part_cov in scans:
+        entries.extend(part_entries)
+        cov.files += part_cov.files
+        cov.cut += part_cov.cut
+        cov.duplicates += part_cov.duplicates
+        cov.evals += part_cov.evals
+        cov.repeats += part_cov.repeats
+        cov.truncated += part_cov.truncated
+        cov.mtime_fallbacks += part_cov.mtime_fallbacks
+        if part_cov.oldest is not None and (cov.oldest is None or part_cov.oldest < cov.oldest):
+            cov.oldest = part_cov.oldest
+    entries.sort(key=lambda e: (-e.when.timestamp(), str(e.path), e.line))
+    extra_cut = max(0, len(entries) - CORRECTION_ENTRIES_MAX)
+    cov.truncated += extra_cut
+    kept = entries[:CORRECTION_ENTRIES_MAX]
+    return kept, cov
+
+
 def clean_quote(text: str) -> str:
     """One line, no backticks, pasted blocks and the harness note cut out, at most
     CORRECTION_QUOTE_CHARS_MAX characters."""
@@ -288,10 +424,15 @@ def render(entries: list[Entry], coverage: Coverage, since: datetime, until: dat
     if coverage.truncated:
         lines.append(f"(truncated: {coverage.truncated} older entries)")
     oldest = f"{coverage.oldest.astimezone():%Y-%m-%d}" if coverage.oldest else "none"
+    mtime_note = (
+        f", {coverage.mtime_fallbacks} mtime fallback timestamps"
+        if coverage.mtime_fallbacks
+        else ""
+    )
     lines.append(
         f"coverage: {coverage.files} files read, {coverage.cut} cut, "
         f"{coverage.duplicates} duplicate messages dropped, {coverage.repeats} repeated quotes "
-        f"dropped, {coverage.evals} eval files skipped; oldest message {oldest}"
+        f"dropped, {coverage.evals} eval files skipped{mtime_note}; oldest message {oldest}"
     )
     return "\n".join(lines) + "\n"
 

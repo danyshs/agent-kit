@@ -102,6 +102,34 @@ class ParityTest(unittest.TestCase):
         self.assertTrue(common.is_eval_traffic([*many[:-1], "/tmp/x"], roots))  # at the bound
         self.assertFalse(common.is_eval_traffic([*many, "/tmp/x"], roots))  # past it: ignored
 
+    def test_unwrap_arg_and_pair_antigravity_calls_parity(self) -> None:
+        theirs_unwrap = cast(Callable[[object], str], MINER.unwrap_arg)
+        for val in ('"/Users/x/SKILL.md"', "plain", '"nested\\"q"', 42, None, ""):
+            self.assertEqual(common.unwrap_arg(val), theirs_unwrap(val))
+        self.assertEqual(common.unwrap_arg('"/Users/x/SKILL.md"'), "/Users/x/SKILL.md")
+
+        theirs_pair = cast(
+            Callable[
+                [list[dict[str, object]], list[dict[str, object]]],
+                list[tuple[int, dict[str, object], dict[str, object] | None]],
+            ],
+            MINER.pair_antigravity_calls,
+        )
+        calls: list[dict[str, object]] = [
+            {"name": "read_file", "args": {"Path": '"/a"'}},
+            {"name": "run_command", "args": {"CommandLine": '"ls"'}},
+            {"name": "write_file", "args": {"Path": '"/b"'}},
+        ]
+        generics: list[dict[str, object]] = [
+            {"type": "GENERIC", "status": "DONE", "exit_code": 0},
+            {"type": "GENERIC", "status": "DONE"},
+        ]
+        ours = common.pair_antigravity_calls(calls, generics)
+        self.assertEqual(ours, theirs_pair(calls, generics))
+        self.assertEqual(ours[0][2], generics[1])  # read_file gets non-exit_code generic
+        self.assertEqual(ours[1][2], generics[0])  # run_command gets exit_code generic
+        self.assertIsNone(ours[2][2])  # unmatched third call
+
 
 class NameTest(unittest.TestCase):
     def test_clean_name_keeps_case_and_bounds(self) -> None:

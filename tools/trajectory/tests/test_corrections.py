@@ -329,7 +329,143 @@ class CorrectionsCliTest(unittest.TestCase):
         self.assertIsInstance(parse_corrections_args([]), str)
         self.assertIsInstance(parse_corrections_args(["--out", "a", "--since", "2026-13-01"]), str)
         self.assertIsInstance(parse_corrections_args(["--out", "a", "--fleet"]), str)
+        self.assertIsInstance(parse_corrections_args(["--out", "a", "--harness", "kiro"]), str)
         self.assertEqual(parse_corrections_args(["--out", "a"]), {"--out": "a"})
+        self.assertEqual(
+            parse_corrections_args(["--out", "a", "--harness", "antigravity"]),
+            {"--out": "a", "--harness": "antigravity"},
+        )
+
+
+class AntigravityCorrectionsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.brain = self.root / "brain"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _write_ag(
+        self, cid: str, events: list[dict[str, object]], subs: list[dict[str, object]] | None = None
+    ) -> Path:
+        sdir = self.brain / cid
+        tpath = sdir / ".system_generated" / "logs" / "transcript.jsonl"
+        tpath.parent.mkdir(parents=True, exist_ok=True)
+        tpath.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+        if subs:
+            sub_dir = sdir / ".system_generated" / "subagents"
+            sub_dir.mkdir(parents=True, exist_ok=True)
+            for idx, m in enumerate(subs):
+                (sub_dir / f"s{idx}.json").write_text(json.dumps(m), encoding="utf-8")
+        return tpath
+
+    def test_scans_stops_corrections_workspace_labels_and_skips_subagents(self) -> None:
+        parent = "11111111-1111-4111-8111-111111111111"
+        child = "22222222-2222-4222-8222-222222222222"
+        no_ws = "33333333-3333-4333-8333-333333333333"
+        eval_id = "44444444-4444-4444-8444-444444444444"
+        self._write_ag(
+            parent,
+            [
+                {
+                    "type": "GENERIC",
+                    "status": "CANCELED",
+                    "created_at": "2026-11-10T10:01:00Z",
+                },
+                {
+                    "type": "USER_INPUT",
+                    "created_at": "2026-11-10T10:02:00Z",
+                    "content": "<USER_REQUEST>\nno, use the other file\n</USER_REQUEST>\n<meta/>",
+                },
+                {
+                    "type": "USER_INPUT",
+                    "created_at": "2026-11-10T10:03:00Z",
+                    "content": "<USER_REQUEST>\nplease don't rename that\n</USER_REQUEST>\n<meta/>",
+                },
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "status": "CANCELED",
+                    "created_at": "2026-11-10T10:04:00Z",
+                },
+            ],
+            subs=[{"conversationId": child, "workspaceUris": ["file:///Users/d/dev/myproj"]}],
+        )
+        self._write_ag(
+            child,
+            [
+                {
+                    "type": "USER_INPUT",
+                    "created_at": "2026-11-10T10:05:00Z",
+                    "content": "wrong subagent message",
+                }
+            ],
+        )
+        # No workspace and missing created_at -> project falls back to cid[:8], mtime fallback used
+        t_nows = self._write_ag(
+            no_ws,
+            [{"type": "USER_INPUT", "content": "wrong, revert that"}],
+        )
+        ts = datetime(2026, 11, 12, 10, 0, tzinfo=UTC).timestamp()
+        os.utime(t_nows, (ts, ts))
+        # Eval session under /tmp -> skipped
+        self._write_ag(
+            eval_id,
+            [
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-11-10T10:00:00Z",
+                    "tool_calls": [{"name": "run_command", "args": {"Cwd": '"/tmp/evprobe"'}}],
+                },
+                {
+                    "type": "USER_INPUT",
+                    "created_at": "2026-11-10T10:01:00Z",
+                    "content": "wrong eval",
+                },
+            ],
+        )
+        scanned = corrections.scan_antigravity(self.brain, SINCE, UNTIL)
+        assert not isinstance(scanned, str), scanned
+        entries, cov = scanned
+        self.assertEqual(cov.files, 3)  # child excluded
+        self.assertEqual(cov.evals, 1)
+        self.assertEqual(cov.mtime_fallbacks, 1)
+        self.assertNotIn("wrong subagent message", [e.quote for e in entries])
+        self.assertNotIn("wrong eval", [e.quote for e in entries])
+        by_quote = {e.quote: e for e in entries}
+        self.assertEqual(by_quote["no, use the other file"].kind, "stop")
+        self.assertEqual(by_quote["no, use the other file"].project, "myproj")
+        self.assertEqual(by_quote["(no follow-up)"].kind, "stop")
+        self.assertEqual(by_quote["please don't rename that"].kind, "maybe")
+        self.assertEqual(by_quote["wrong, revert that"].project, no_ws[:8])
+        self.assertNotEqual(by_quote["wrong, revert that"].project, "logs")
+        rendered = render(entries, cov, SINCE, UNTIL)
+        self.assertIn("1 mtime fallback timestamps", rendered)
+
+    def test_cli_harness_all_exempts_missing_brain(self) -> None:
+        projects = _world(self.root)
+        target = self.root / "out.md"
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = main(
+                [
+                    "corrections",
+                    "--harness",
+                    "all",
+                    "--projects",
+                    str(projects),
+                    "--brain",
+                    str(self.root / "missing-brain"),
+                    "--since",
+                    "2026-11-01",
+                    "--out",
+                    str(target),
+                ]
+            )
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertEqual(
+            out.getvalue(), "traj corrections: 3 stop, 3 tool_use, 3 correction, 1 maybe\n"
+        )
 
 
 if __name__ == "__main__":
