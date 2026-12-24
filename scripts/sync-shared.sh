@@ -7,6 +7,8 @@ cd "$(dirname "$0")/.."
 
 cp shared/guards/guard.py plugins/guards/scripts/guard.py
 cp shared/guards/guard.py plugins/rhino-owl/scripts/guard.py
+cp shared/guards/agy_guard.py plugins/guards/scripts/agy_guard.py
+cp shared/guards/agy_guard.py plugins/rhino-owl/scripts/agy_guard.py
 cp shared/guards/prices.json plugins/guards/scripts/prices.json
 cp shared/guards/prices.json plugins/rhino-owl/scripts/prices.json
 

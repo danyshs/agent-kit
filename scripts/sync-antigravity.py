@@ -262,6 +262,10 @@ def sync_one(
         shutil.copytree(src_dir / "scripts", target / "scripts")
         parts.append("scripts")
 
+    if (src_dir / "brief").is_dir():
+        shutil.copytree(src_dir / "brief", target / "brief")
+        parts.append("brief")
+
     rule_text = load_rule_text(repo_root, name, src_dir, is_personal, target)
     if rule_text is not None:
         rules_dir = target / "rules"

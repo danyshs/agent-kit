@@ -86,6 +86,10 @@ class SyncAntigravityTest(unittest.TestCase):
             self.assertNotIn("@PLUGIN_ROOT@", agents_md)
             self.assertIn(str((self.dest / plugin).resolve()), agents_md)
 
+        # rhino-owl ships Owl brief and synced agy_guard.py
+        self.assertTrue((self.dest / "rhino-owl" / "brief" / "owl-brief.md").is_file())
+        self.assertTrue((self.dest / "rhino-owl" / "scripts" / "agy_guard.py").is_file())
+
         # Agents converted to Antigravity YAML list without Claude model alias
         for agent in ("antagonist.md", "protagonist.md"):
             text = (self.dest / "antagonist-protagonist" / "agents" / agent).read_text(

@@ -237,5 +237,251 @@ class RhinoSwarmTests(unittest.TestCase):
         self.assertIn("<!-- rhino-owl batch: topic | status: done | expires_at:", ledger_text)
 
 
+class RhinoAntigravityTests(unittest.TestCase):
+    """Verify Antigravity harness auto-detection, model mapping, budget checks, and agy launch."""
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp.name)
+        self.root = self.base / "repo"
+        self.root.mkdir()
+        (self.root / "rom").mkdir()
+        self.projects = self.base / "claude_projects"
+        self.projects.mkdir()
+        self.agy_brain = self.base / "agy_brain"
+        self.agy_brain.mkdir()
+        self.rhino = load_rhino()
+        self.orig_projects = os.environ.get("ROM_PROJECTS_DIR")
+        self.orig_agy_brain = os.environ.get("ROM_AGY_BRAIN_DIR")
+        os.environ["ROM_PROJECTS_DIR"] = str(self.projects)
+        os.environ["ROM_AGY_BRAIN_DIR"] = str(self.agy_brain)
+        self.sheet_path = self.root / "rom" / "topic.json"
+        self.sheet_path.write_text(
+            json.dumps(
+                {
+                    "owl_model": "opus",
+                    "owl_cap_usd": 1.5,
+                    "rhinos": [
+                        {
+                            "name": "alpha",
+                            "question": "Does X work?",
+                            "direction": "Try path A",
+                            "axis": "backend",
+                            "label": "frontier",
+                            "stop_point": "prints OK",
+                            "model": "sonnet",
+                            "cap_usd": 1.0,
+                        },
+                        {
+                            "name": "beta",
+                            "question": "Does X work?",
+                            "direction": "Try path B",
+                            "axis": "backend",
+                            "label": "control",
+                            "stop_point": "prints OK",
+                            "model": "helium-medium",
+                            "cap_usd": 1.0,
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.sheet = self.rhino.load_sheet(self.sheet_path)
+
+    def tearDown(self) -> None:
+        if self.orig_projects is None:
+            os.environ.pop("ROM_PROJECTS_DIR", None)
+        else:
+            os.environ["ROM_PROJECTS_DIR"] = self.orig_projects
+        if self.orig_agy_brain is None:
+            os.environ.pop("ROM_AGY_BRAIN_DIR", None)
+        else:
+            os.environ["ROM_AGY_BRAIN_DIR"] = self.orig_agy_brain
+        self.temp.cleanup()
+
+    def _write_agy_transcript(self, session: str, lines: list[dict[str, object]]) -> Path:
+        log = self.agy_brain / session / ".system_generated" / "logs" / "transcript.jsonl"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("\n".join(json.dumps(row) for row in lines) + "\n", encoding="utf-8")
+        return log
+
+    def test_model_aliases_map_opus_neon_and_sonnet_helium_both_ways(self) -> None:
+        self.assertEqual(self.rhino.resolve_model("opus", "agy"), "gemini-4-neon-high")
+        self.assertEqual(self.rhino.resolve_model("neon", "agy"), "gemini-4-neon-high")
+        self.assertEqual(self.rhino.resolve_model("neon-xhigh", "agy"), "gemini-4-neon-xhigh")
+        self.assertEqual(self.rhino.resolve_model("sonnet", "agy"), "gemini-helium-high")
+        self.assertEqual(self.rhino.resolve_model("helium", "agy"), "gemini-helium-high")
+        self.assertEqual(self.rhino.resolve_model("helium-low", "agy"), "gemini-helium-low")
+        self.assertEqual(self.rhino.resolve_model("haiku", "agy"), "gemini-4-hydrogen-medium")
+        self.assertEqual(
+            self.rhino.resolve_model("claude-sonnet-5-5-high", "agy"), "claude-sonnet-5-5-high"
+        )
+        self.assertEqual(self.rhino.resolve_model("neon", "claude"), "opus")
+        self.assertEqual(self.rhino.resolve_model("helium", "claude"), "sonnet")
+        self.assertEqual(self.rhino.resolve_model("hydrogen", "claude"), "haiku")
+
+    def test_resolve_session_auto_detects_and_fails_closed_on_missing_or_ambiguous(self) -> None:
+        with self.assertRaises(self.rhino.Refused):
+            self.rhino.resolve_session("sess-missing", "auto")
+
+        agy_log = self._write_agy_transcript("sess-agy", [])
+        harness, path = self.rhino.resolve_session("sess-agy", "auto")
+        self.assertEqual((harness, path), ("agy", agy_log))
+
+        # Ambiguous when both Claude and Antigravity have the same session ID
+        claude_log = self.projects / "proj" / "sess-agy.jsonl"
+        claude_log.parent.mkdir(parents=True, exist_ok=True)
+        claude_log.write_text("", encoding="utf-8")
+        with self.assertRaises(self.rhino.Refused) as ctx:
+            self.rhino.resolve_session("sess-agy", "auto")
+        self.assertIn("matched both", str(ctx.exception))
+        with self.assertRaises(self.rhino.Refused) as bogus_ctx:
+            self.rhino.resolve_session("sess-agy", "bogus")
+        self.assertIn("unknown harness", str(bogus_ctx.exception))
+        self.assertEqual(self.rhino.resolve_session("sess-agy", "claude"), ("claude", claude_log))
+        self.assertEqual(self.rhino.resolve_session("sess-agy", "agy"), ("agy", agy_log))
+
+    def test_agy_command_enforces_sandbox_and_prefix_deny_syntax(self) -> None:
+        rhino_cmd = cast(list[str], self.rhino.agy_command("sonnet", "prompt"))
+        owl_cmd = cast(
+            list[str],
+            self.rhino.agy_command("opus", "prompt", denied_rules=self.rhino.AGY_OWL_DENIED_RULES),
+        )
+        self.assertEqual(rhino_cmd[rhino_cmd.index("--model") + 1], "gemini-helium-high")
+        self.assertEqual(owl_cmd[owl_cmd.index("--model") + 1], "gemini-4-neon-high")
+        self.assertIn("--sandbox", rhino_cmd)
+        self.assertIn("--disable-slash-commands", rhino_cmd)
+        self.assertIn("--no-server", rhino_cmd)
+
+        r_cfg = json.loads(rhino_cmd[rhino_cmd.index("--settings") + 1])
+        o_cfg = json.loads(owl_cmd[owl_cmd.index("--settings") + 1])
+        self.assertTrue(r_cfg["enableTerminalSandbox"])
+        self.assertEqual(r_cfg["toolPermission"], "proceed-in-sandbox")
+        r_deny = r_cfg["permissions"]["deny"]
+        o_deny = o_cfg["permissions"]["deny"]
+        self.assertIn("mcp(*)", r_deny)
+        self.assertIn("command(git push)", r_deny)
+        # agy uses command(prefix), never Claude's ":*" suffix
+        self.assertFalse(any(":*" in rule for rule in o_deny))
+        self.assertNotIn("command(git commit)", r_deny)
+        for blocked in (
+            "command(git commit)",
+            "command(git checkout)",
+            "command(git reset)",
+            "command(git switch)",
+            "command(git restore)",
+        ):
+            self.assertIn(blocked, o_deny)
+
+    def test_agy_budget_ceiling_and_refusal_bounds(self) -> None:
+        log = self._write_agy_transcript(
+            "sess-budget",
+            [{"type": "USER_INPUT", "content": "<USER_REQUEST>\nbudget $3\n</USER_REQUEST>"}],
+        )
+        # Exact boundary ($3.00 of $3.00) passes; $3.01 refuses
+        msg = cast(str, self.rhino.check_budget_agy(log, ["sonnet", "opus"], 3.0))
+        self.assertIn("agy caps total $3.00 of $3.00 left", msg)
+        with self.assertRaises(self.rhino.Refused) as ctx:
+            self.rhino.check_budget_agy(log, ["sonnet", "opus"], 3.01)
+        self.assertIn("caps total $3.01", str(ctx.exception))
+        # Above ceiling (fable) and unknown models refuse fail-closed
+        with self.assertRaises(self.rhino.Refused):
+            self.rhino.check_budget_agy(log, ["claude-fable-5-1"], 1.0)
+        with self.assertRaises(self.rhino.Refused):
+            self.rhino.check_budget_agy(log, ["made-up-model"], 1.0)
+
+    def test_agy_launch_and_owl_end_to_end_with_transcript_copy(self) -> None:
+        self._write_agy_transcript(
+            "sess-e2e",
+            [{"type": "USER_INPUT", "content": "<USER_REQUEST>\nbudget $10\n</USER_REQUEST>"}],
+        )
+        seen_models: list[str] = []
+        created_worktrees: list[str] = []
+
+        def fake_ensure_worktree(root: Path, rhino_name: str) -> Path:
+            wt = root / ".claude" / "worktrees" / f"rom-{rhino_name}"
+            wt.mkdir(parents=True, exist_ok=True)
+            created_worktrees.append(rhino_name)
+            return wt
+
+        def fake_run_agy(command: list[str], cwd: Path, resolved_model: str) -> dict[str, object]:
+            seen_models.append(resolved_model)
+            cid = f"cid-{cwd.name}-{len(seen_models)}"
+            self._write_agy_transcript(
+                cid,
+                [
+                    {
+                        "type": "PLANNER_RESPONSE",
+                        "model": resolved_model,
+                        "input_tokens": 1000,
+                        "cache_read_tokens": 0,
+                        "output_tokens": 50,
+                    }
+                ],
+            )
+            if cwd != self.root:
+                (cwd / "rhino.log").write_text("ran agy\nSTATUS: done\n", encoding="utf-8")
+            else:
+                (self.root / "rom" / "proposed-ledger.md").write_text("| F? | agy ok | ev |\n")
+            return {
+                "exit": 0,
+                "subtype": "success",
+                "cost_usd": 0.0,
+                "session": cid,
+                "model": resolved_model,
+                "usage": {"input_tokens": 1000, "output_tokens": 50},
+            }
+
+        def fake_repo_root(_start: Path) -> Path:
+            return self.root
+
+        def fake_no_push_urls(_root: Path) -> str:
+            return ""
+
+        def fake_dirty(_root: Path) -> list[str]:
+            return []
+
+        def fake_git_head(_root: Path) -> str:
+            return "abcdef0123456789"
+
+        setattr(self.rhino, "repo_root", fake_repo_root)  # noqa: B010
+        setattr(self.rhino, "explicit_push_urls", fake_no_push_urls)  # noqa: B010
+        setattr(self.rhino, "dirty_tracked_files", fake_dirty)  # noqa: B010
+        setattr(self.rhino, "git_head", fake_git_head)  # noqa: B010
+        setattr(self.rhino, "ensure_agy_worktree", fake_ensure_worktree)  # noqa: B010
+        setattr(self.rhino, "run_agy_session", fake_run_agy)  # noqa: B010
+
+        rc = cast(int, self.rhino.launch(self.sheet, "sess-e2e", user_present=False))
+        self.assertEqual(rc, 0)
+        self.assertEqual(sorted(created_worktrees), ["alpha", "beta"])
+        self.assertEqual(sorted(seen_models), ["gemini-helium-high", "gemini-helium-medium"])
+        results_path = self.sheet_path.with_suffix(".results.json")
+        recorded = json.loads(results_path.read_text(encoding="utf-8"))
+        self.assertEqual(recorded["harness"], "agy")
+        self.assertTrue(recorded["complete"])
+
+        owl_rc = cast(int, self.rhino.owl(self.sheet, "sess-e2e", user_present=False))
+        self.assertEqual(owl_rc, 0)
+        self.assertIn("gemini-4-neon-high", seen_models)
+        copied = sorted((self.agy_brain / "sess-e2e" / "rhinos").glob("rhino-*.jsonl"))
+        self.assertEqual(len(copied), 3)
+        ledger = (self.root / "rom" / "proposed-ledger.md").read_text(encoding="utf-8")
+        self.assertIn("<!-- rhino-owl batch: topic | status: done | expires_at:", ledger)
+
+    def test_parse_args_accepts_harness_and_refuses_invalid(self) -> None:
+        ok = cast(
+            dict[str, str],
+            self.rhino.parse_args(
+                ["launch", "--sheet", "rom/a.json", "--session", "s1", "--harness", "agy"]
+            ),
+        )
+        self.assertEqual(ok["harness"], "agy")
+        with self.assertRaises(self.rhino.Refused):
+            self.rhino.parse_args(
+                ["launch", "--sheet", "rom/a.json", "--session", "s1", "--harness", "bogus"]
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,15 +1,17 @@
 """Rhino-Owl launcher: the only way a rhino or the Owl starts.
 
-Rule and usage: the rhino-owl rule and skill. Each rhino is a headless claude -p in its own
-worktree with a dollar cap, the OS sandbox and a deny list. Its transcript is
-copied where guard.py counts it.
+Rule and usage: the rhino-owl rule and skill. Supports both Claude Code (`claude -p`) and
+Antigravity (`agy -p`), auto-detected from `--session` or chosen with `--harness`. Each rhino
+runs headless in its own git worktree with a sandbox, deny list and push fence; its transcript
+is copied where guard.py / agy_guard.py counts it.
 
-  rhino.py launch --sheet PATH --session ID [--user-present]
-  rhino.py owl    --sheet PATH --session ID [--user-present]
+  rhino.py launch --sheet PATH --session ID [--harness auto|claude|agy] [--user-present]
+  rhino.py owl    --sheet PATH --session ID [--harness auto|claude|agy] [--user-present]
   rhino.py remove --sheet PATH        (only after the user accepts the Owl's rows)
 
-Rhinos start bare (no settings, rules or MCP) to stay cheap; a sheet's opt-in "scaffolding" key
-loads chosen settings and rule files into rhinos, at the cost of each rhino's cap.
+Model aliases map automatically across harnesses (Opus <-> Neon, Sonnet <-> Helium, Haiku <->
+Hydrogen). Rhinos start bare on Claude; a sheet's opt-in "scaffolding" key loads chosen settings
+and rule files into rhinos, at the cost of each rhino's cap.
 
 Exit 0 ok, 1 a run or git step failed, 2 refused (bad sheet, budget, model). Standard library
 only; runs on python 3.9.
@@ -36,19 +38,21 @@ from typing import cast
 HERE = Path(__file__).resolve().parent
 
 
-def _resolve_guard_path() -> Path:
+def _resolve_guard_file(filename: str, env_var: str) -> Path:
     """The guards plugin's copy when this tree has it, else the synced local copy."""
-    override = os.environ.get("AGENT_KIT_GUARD_PATH")
+    override = os.environ.get(env_var)
     if override:
         return Path(override)
-    sibling = HERE.parents[2] / "guards" / "scripts" / "guard.py"
+    sibling = HERE.parents[2] / "guards" / "scripts" / filename
     if sibling.is_file():
         return sibling
-    return HERE / "guard.py"  # a synced copy of the guards plugin's, for standalone checkouts
+    return HERE / filename  # a synced copy of the guards plugin's, for standalone checkouts
 
 
-GUARD_PATH = _resolve_guard_path()
+GUARD_PATH = _resolve_guard_file("guard.py", "AGENT_KIT_GUARD_PATH")
+AGY_GUARD_PATH = _resolve_guard_file("agy_guard.py", "AGENT_KIT_AGY_GUARD_PATH")
 OWL_BRIEF_PATH = HERE.parent / "brief" / "owl-brief.md"
+HARNESSES = ("auto", "claude", "agy")
 RHINOS_MAX = 4  # same as the 4-launches-per-message rule
 CAP_USD_MIN = 0.50  # a headless sonnet start costs ~$0.18 before any work (measured)
 CAP_USD_MAX = 10.0
@@ -81,6 +85,71 @@ OWL_DENIED_TOOLS = (
     DENIED_TOOLS
     + " Bash(git commit:*) Bash(git checkout:*) Bash(git reset:*)"
     + " Bash(git switch:*) Bash(git restore:*)"
+)
+# agy permissions.deny uses command(prefix) without ":*" (verified live 2026-12-24)
+AGY_DENIED_RULES = (
+    "mcp(*)",
+    "command(sudo)",
+    "command(git push)",
+    "command(defaults write)",
+)
+AGY_OWL_DENIED_RULES = AGY_DENIED_RULES + (
+    "command(git commit)",
+    "command(git checkout)",
+    "command(git reset)",
+    "command(git switch)",
+    "command(git restore)",
+)
+# Cross-harness model equivalence: Opus <-> Neon, Sonnet <-> Helium, Haiku <-> Hydrogen
+AGY_MODEL_ALIASES: dict[str, str] = {
+    "opus": "gemini-4-neon-high",
+    "neon": "gemini-4-neon-high",
+    "neon-low": "gemini-4-neon-low",
+    "neon-medium": "gemini-4-neon-medium",
+    "neon-high": "gemini-4-neon-high",
+    "neon-xhigh": "gemini-4-neon-xhigh",
+    "sonnet": "gemini-helium-high",
+    "helium": "gemini-helium-high",
+    "helium-low": "gemini-helium-low",
+    "helium-medium": "gemini-helium-medium",
+    "helium-high": "gemini-helium-high",
+    "helium-xhigh": "gemini-helium-xhigh",
+    "carbon": "gemini-4-carbon-high",
+    "carbon-low": "gemini-4-carbon-low",
+    "carbon-medium": "gemini-4-carbon-medium",
+    "carbon-high": "gemini-4-carbon-high",
+    "haiku": "gemini-4-hydrogen-medium",
+    "hydrogen": "gemini-4-hydrogen-high",
+    "hydrogen-low": "gemini-4-hydrogen-low",
+    "hydrogen-medium": "gemini-4-hydrogen-medium",
+    "hydrogen-high": "gemini-4-hydrogen-high",
+    "hydrogen-xhigh": "gemini-4-hydrogen-xhigh",
+    "orchestrator-neon": "gemini-pro-orchestrator-neon",
+    "orchestrator": "gemini-pro-orchestrator",
+}
+CLAUDE_MODEL_ALIASES: dict[str, str] = {
+    "neon": "opus",
+    "neon-low": "opus",
+    "neon-medium": "opus",
+    "neon-high": "opus",
+    "neon-xhigh": "opus",
+    "helium": "sonnet",
+    "helium-low": "sonnet",
+    "helium-medium": "sonnet",
+    "helium-high": "sonnet",
+    "helium-xhigh": "sonnet",
+    "hydrogen": "haiku",
+    "hydrogen-low": "haiku",
+    "hydrogen-medium": "haiku",
+    "hydrogen-high": "haiku",
+    "hydrogen-xhigh": "haiku",
+}
+AGY_GEMINI_PREFIXES = (
+    "gemini-4-neon-",
+    "gemini-helium-",
+    "gemini-4-carbon-",
+    "gemini-4-hydrogen-",
+    "gemini-pro-orchestrator",
 )
 PUSH_FENCE_KEY = "url.rhino-no-push:.pushInsteadOf"  # an empty prefix matches every URL
 CAPPED_SUBTYPE = "error_max_budget_usd"  # what claude -p reports when the cap stops it
@@ -237,21 +306,67 @@ def load_sheet(path: Path) -> Sheet:
     return sheet
 
 
-# -- budget and model, through guard.py so there is one authority
+# -- budget and model, through guard.py / agy_guard.py so there is one authority
 
 
-def load_guard() -> ModuleType:
-    loader = importlib.machinery.SourceFileLoader("rom_guard", str(GUARD_PATH))
+def _load_module(name: str, path: Path) -> ModuleType:
+    if not path.is_file():
+        raise Refused(f"missing guard module at {path}")
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
-    assert spec is not None, GUARD_PATH
+    assert spec is not None, path
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # dataclasses look the module up while building classes
     loader.exec_module(module)
     return module
 
 
+def load_guard() -> ModuleType:
+    return _load_module("rom_guard", GUARD_PATH)
+
+
+def load_agy_guard() -> ModuleType:
+    return _load_module("rom_agy_guard", AGY_GUARD_PATH)
+
+
+def resolve_model(model: str, harness: str) -> str:
+    """Map cross-harness model aliases (Opus <-> Neon, Sonnet <-> Helium, Haiku <-> Hydrogen)."""
+    assert harness in ("claude", "agy"), f"unexpected harness {harness!r}"
+    cleaned = model.strip()
+    key = cleaned.lower()
+    if harness == "claude":
+        return CLAUDE_MODEL_ALIASES.get(key, cleaned)
+    return AGY_MODEL_ALIASES.get(key, cleaned)
+
+
 def projects_dir() -> Path:
     return Path(os.environ.get("ROM_PROJECTS_DIR", str(Path.home() / ".claude" / "projects")))
+
+
+def agy_brain_dirs() -> list[Path]:
+    override = os.environ.get("ROM_AGY_BRAIN_DIR", "").strip()
+    if override:
+        return [Path(part) for part in override.split(os.pathsep) if part]
+    home = Path.home()
+    return [
+        home / ".gemini" / "antigravity" / "brain",
+        home / ".gemini" / "antigravity-cli" / "brain",
+    ]
+
+
+def find_agy_transcripts(session: str) -> list[Path]:
+    if not SESSION_PATTERN.fullmatch(session):
+        raise Refused(f"session id {session!r} is malformed")
+    found: list[Path] = []
+    seen: set[Path] = set()
+    for brain_dir in agy_brain_dirs():
+        candidate = brain_dir / session / ".system_generated" / "logs" / "transcript.jsonl"
+        if candidate.is_file():
+            resolved = candidate.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                found.append(candidate)
+    return found
 
 
 def main_transcript(session: str) -> Path:
@@ -263,11 +378,46 @@ def main_transcript(session: str) -> Path:
     return matches[0]
 
 
+def resolve_session(session: str, harness: str) -> tuple[str, Path]:
+    """Resolve (harness, main transcript path), failing closed on missing or ambiguous IDs."""
+    if harness not in HARNESSES:
+        raise Refused(f"unknown harness {harness!r}; expected one of {HARNESSES}")
+    if harness == "claude":
+        return "claude", main_transcript(session)
+    if harness == "agy":
+        agy_matches = find_agy_transcripts(session)
+        if len(agy_matches) != 1:
+            raise Refused(
+                f"found {len(agy_matches)} Antigravity transcripts for session {session};"
+                " need exactly 1"
+            )
+        return "agy", agy_matches[0]
+    claude_path: Path | None = None
+    try:
+        claude_path = main_transcript(session)
+    except Refused:
+        claude_path = None
+    agy_matches = find_agy_transcripts(session)
+    if claude_path is not None and not agy_matches:
+        return "claude", claude_path
+    if claude_path is None and len(agy_matches) == 1:
+        return "agy", agy_matches[0]
+    if claude_path is not None and agy_matches:
+        raise Refused(
+            f"session {session} matched both Claude and Antigravity; pass --harness claude|agy"
+        )
+    raise Refused(
+        f"found 0 Claude and {len(agy_matches)} Antigravity transcripts for session {session};"
+        " need exactly 1"
+    )
+
+
 def check_budget(main_path: Path, models: list[str], total_usd: float) -> str:
     guard = load_guard()
     prices = guard.load_prices(guard.PRICES_PATH)
     try:
-        for model in models:
+        for raw_model in models:
+            model = resolve_model(raw_model, "claude")
             guard.check_ceiling(model, guard.rates_for_launch(model, prices).rates, prices)
         budget = guard.budget_line(main_path)
     except guard.Refusal as err:
@@ -281,6 +431,79 @@ def check_budget(main_path: Path, models: list[str], total_usd: float) -> str:
     if total_usd > left_usd:
         raise Refused(f"caps total ${total_usd:.2f}, budget has ${left_usd:.2f} left")
     return f"caps total ${total_usd:.2f} of ${left_usd:.2f} left"
+
+
+def agy_rhinos_dir(main_path: Path) -> Path:
+    return main_path.parent.parent.parent / "rhinos"
+
+
+def _agy_transcript_claude_spend(path: Path, agy_guard: ModuleType, prices: object) -> float:
+    spend = 0.0
+    for rec in agy_guard.iter_jsonl(path, agy_guard.SUBAGENT_BYTES_MAX):
+        if rec.get("type") != "PLANNER_RESPONSE":
+            continue
+        model = rec.get("model")
+        if not isinstance(model, str):
+            continue
+        rates = agy_guard.claude_rates_for(model, prices)
+        if rates is not None:
+            spend += (
+                agy_guard.nonneg_int(rec.get("input_tokens")) * rates["in"]
+                + agy_guard.nonneg_int(rec.get("cache_read_tokens")) * rates["cr"]
+                + agy_guard.nonneg_int(rec.get("output_tokens")) * rates["out"]
+            ) / agy_guard.TOKENS_PER_MILLION
+    return spend
+
+
+def check_agy_model_ceiling(raw_model: str, agy_guard: ModuleType, prices: object) -> str:
+    """Resolve and validate one Antigravity model against the Opus/Neon ceiling."""
+    resolved = resolve_model(raw_model, "agy")
+    if resolved.lower().startswith(AGY_GEMINI_PREFIXES):
+        return resolved
+    try:
+        rates = agy_guard.claude_rates_for(resolved, prices)
+        if rates is not None:
+            agy_guard.check_ceiling(resolved, rates, prices)
+            return resolved
+    except agy_guard.Refusal as err:
+        raise Refused(str(err)) from err
+    raise Refused(
+        f"unknown Antigravity model {raw_model!r} (resolved {resolved!r});"
+        " use neon/helium/opus/sonnet or an exact `agy models` id"
+    )
+
+
+def check_budget_agy(main_path: Path, models: list[str], total_usd: float) -> str:
+    agy_guard = load_agy_guard()
+    try:
+        prices = agy_guard.load_prices(agy_guard.PRICES_PATH)
+        for raw_model in models:
+            check_agy_model_ceiling(raw_model, agy_guard, prices)
+        summary = agy_guard.scan_main_transcript(main_path)
+        _, sub_spend = agy_guard.scan_subagents(main_path, prices)
+        rhino_dir = agy_rhinos_dir(main_path)
+        prior_rhino_spend = 0.0
+        if rhino_dir.is_dir():
+            for log_file in sorted(rhino_dir.glob("rhino-*.jsonl"))[: agy_guard.SUBAGENT_FILES_MAX]:
+                prior_rhino_spend += _agy_transcript_claude_spend(log_file, agy_guard, prices)
+    except agy_guard.Refusal as err:
+        raise Refused(str(err)) from err
+    if summary.budget_off:
+        return f"agy budget off; this launch caps at ${total_usd:.2f}"
+    if summary.budget_dollars is None:
+        raise Refused("no budget line or approved proposal; propose one first")
+    left_usd = summary.budget_dollars - (sub_spend + prior_rhino_spend)
+    if total_usd > left_usd:
+        raise Refused(f"caps total ${total_usd:.2f}, budget has ${left_usd:.2f} left")
+    return f"agy caps total ${total_usd:.2f} of ${left_usd:.2f} left"
+
+
+def check_budget_for_harness(
+    harness: str, main_path: Path, models: list[str], total_usd: float
+) -> str:
+    if harness == "agy":
+        return check_budget_agy(main_path, models, total_usd)
+    return check_budget(main_path, models, total_usd)
 
 
 # -- running one headless session
@@ -309,6 +532,7 @@ def claude_command(
     denied_tools: str = DENIED_TOOLS,
 ) -> list[str]:
     sources = ",".join(scaffolding.setting_sources)  # "" loads nothing: the cheap default
+    resolved_model = resolve_model(model, "claude")
     # the prompt goes right after -p: --mcp-config eats trailing values up to the next
     # flag, so with a trailing prompt it swallowed the whole Owl brief (2026-11-28)
     command = [
@@ -316,7 +540,7 @@ def claude_command(
         "-p",
         prompt,
         "--model",
-        model,
+        resolved_model,
         "--max-budget-usd",
         f"{cap_usd:.2f}",
         "--output-format",
@@ -338,6 +562,62 @@ def claude_command(
     if worktree is not None:
         command += ["-w", worktree]
     return command
+
+
+def agy_settings(denied_rules: tuple[str, ...]) -> dict[str, object]:
+    return {
+        "enableTerminalSandbox": True,
+        "toolPermission": "proceed-in-sandbox",
+        "permissions": {"deny": list(denied_rules)},
+    }
+
+
+def agy_command(
+    model: str,
+    prompt: str,
+    scaffolding: Scaffolding = NO_SCAFFOLDING,
+    *,
+    denied_rules: tuple[str, ...] = AGY_DENIED_RULES,
+) -> list[str]:
+    resolved_model = resolve_model(model, "agy")
+    full_prompt = f"{scaffolding.rules_text}\n\n{prompt}" if scaffolding.rules_text else prompt
+    return [
+        os.environ.get("ROM_AGY_BIN", "agy"),
+        "-p",
+        full_prompt,
+        "--model",
+        resolved_model,
+        "--mode",
+        "accept-edits",
+        "--sandbox",
+        "--no-server",
+        "--disable-slash-commands",
+        "--output-format",
+        "json",
+        "--print-timeout",
+        f"{RUN_TIMEOUT_S}s",
+        "--settings",
+        json.dumps(agy_settings(denied_rules), separators=(",", ":")),
+    ]
+
+
+def ensure_agy_worktree(root: Path, rhino_name: str) -> Path:
+    """Create the isolated git worktree at .claude/worktrees/rom-<name> for an agy rhino."""
+    worktree = root / ".claude" / "worktrees" / f"rom-{rhino_name}"
+    branch = f"worktree-rom-{rhino_name}"
+    assert not worktree.exists(), f"worktree already exists: {worktree}"
+    worktree.parent.mkdir(parents=True, exist_ok=True)
+    out = subprocess.run(
+        ["git", "-C", str(root), "worktree", "add", "-b", branch, str(worktree), "HEAD"],
+        capture_output=True,
+        text=True,
+        timeout=GIT_TIMEOUT_S,
+        check=False,
+    )
+    if out.returncode != 0:
+        raise Refused(f"git worktree add failed for {rhino_name}: {out.stderr.strip()}")
+    assert worktree.is_dir(), f"worktree missing after git worktree add: {worktree}"
+    return worktree
 
 
 def write_text_atomic(path: Path, text: str) -> None:
@@ -469,8 +749,79 @@ def run_session(command: list[str], cwd: Path) -> dict[str, object]:
     return result
 
 
+def _parse_last_json_object(stdout: str) -> dict[str, object] | None:
+    """Scan backwards for the last JSON object line (tolerates leading CLI spinner output)."""
+    for line in reversed(stdout.splitlines()):
+        stripped = line.strip()
+        if not stripped.startswith("{"):
+            continue
+        try:
+            parsed = as_object(json.loads(stripped))
+        except json.JSONDecodeError:
+            continue
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _agy_usage_cost_usd(resolved_model: str, usage: dict[str, object] | None) -> float:
+    if usage is None or not resolved_model.lower().startswith("claude-"):
+        return 0.0
+    try:
+        agy_guard = load_agy_guard()
+        prices = agy_guard.load_prices(agy_guard.PRICES_PATH)
+        rates = agy_guard.claude_rates_for(resolved_model, prices)
+    except (Refused, Exception):  # noqa: BLE001 -- cost display only; budget check already ran
+        return 0.0
+    if rates is None:
+        return 0.0
+    return round(
+        (
+            agy_guard.nonneg_int(usage.get("input_tokens")) * rates["in"]
+            + agy_guard.nonneg_int(usage.get("cache_read_tokens")) * rates["cr"]
+            + agy_guard.nonneg_int(usage.get("output_tokens")) * rates["out"]
+        )
+        / agy_guard.TOKENS_PER_MILLION,
+        6,
+    )
+
+
+def run_agy_session(command: list[str], cwd: Path, resolved_model: str) -> dict[str, object]:
+    """Run one agy -p; 'status' is set only when the run itself says crashed."""
+    try:
+        out = subprocess.run(
+            command,
+            cwd=cwd,
+            env=push_fenced_env(),
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            timeout=RUN_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"exit": None, "subtype": "timeout", "status": "crashed", "model": resolved_model}
+    result: dict[str, object] = {"exit": out.returncode, "model": resolved_model}
+    parsed = _parse_last_json_object(out.stdout)
+    if parsed is None:
+        result.update(subtype="no-json", status="crashed", stderr=out.stderr[-2000:])
+        return result
+    raw_status = parsed.get("status")
+    usage = as_object(parsed.get("usage"))
+    result.update(
+        subtype=raw_status.lower() if isinstance(raw_status, str) else None,
+        cost_usd=_agy_usage_cost_usd(resolved_model, usage),
+        session=parsed.get("conversation_id"),
+    )
+    if usage is not None:
+        result["usage"] = usage
+    if out.returncode != 0 or raw_status != "SUCCESS":
+        result["status"] = "crashed"
+    return result
+
+
 def copy_transcript(main_path: Path, session: object) -> str | None:
-    """Copy a finished run's transcript where guard.py counts it; None if it isn't found."""
+    """Copy a finished Claude run's transcript where guard.py counts it; None if missing."""
     if not isinstance(session, str) or not SESSION_PATTERN.fullmatch(session):
         return None
     found = [path for path in projects_dir().glob(f"*/{session}.jsonl") if path != main_path]
@@ -481,6 +832,27 @@ def copy_transcript(main_path: Path, session: object) -> str | None:
     shutil.copyfile(found[0], target)
     assert target.is_file(), target
     return str(found[0])
+
+
+def copy_agy_transcript(main_path: Path, session: object) -> str | None:
+    """Copy a finished agy run's transcript beside the Antigravity session; None if missing."""
+    if not isinstance(session, str) or not SESSION_PATTERN.fullmatch(session):
+        return None
+    main_resolved = main_path.resolve()
+    found = [path for path in find_agy_transcripts(session) if path.resolve() != main_resolved]
+    if len(found) != 1:
+        return None
+    target = agy_rhinos_dir(main_path) / f"rhino-{session}.jsonl"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(found[0], target)
+    assert target.is_file(), target
+    return str(found[0])
+
+
+def copy_transcript_for_harness(harness: str, main_path: Path, session: object) -> str | None:
+    if harness == "agy":
+        return copy_agy_transcript(main_path, session)
+    return copy_transcript(main_path, session)
 
 
 # -- rhinos
@@ -509,7 +881,8 @@ def rhino_prompt(rhino: Rhino, user_present: bool) -> str:
         " and every outside source you read (URL or path). When you stop by choice, the last line"
         " is 'STATUS: done', or 'STATUS: waiting-human' if a person must look at or do something"
         " physical; then first append the request (what to do, what to report) to human-queue.md.\n"
-        "Stay inside the current directory. No sudo, git push, defaults write or system settings."
+        "Stay inside the current directory. Do not spawn subagents."
+        " No sudo, git push, defaults write or system settings."
     )
 
 
@@ -527,6 +900,7 @@ def finish_rhino(
     result: dict[str, object],
     *,
     base_sha: str | None = None,
+    harness: str = "claude",
 ) -> dict[str, object]:
     worktree = root / ".claude" / "worktrees" / f"rom-{rhino.name}"
     log = worktree / "rhino.log"
@@ -541,7 +915,7 @@ def finish_rhino(
         base_sha=base_sha,
         worktree=str(worktree),
         log=str(log),
-        transcript=copy_transcript(main_path, result.get("session")),
+        transcript=copy_transcript_for_harness(harness, main_path, result.get("session")),
     )
     assert result["status"] in ("done", "waiting-human", "capped", "crashed", "unknown")
     return result
@@ -553,20 +927,34 @@ def run_group(
     sheet: Sheet,
     group: list[Rhino],
     user_present: bool,
+    harness: str = "claude",
 ) -> list[dict[str, object]]:
     results: list[dict[str, object]] = []
     for rhino in group:  # one device, one rhino at a time
         # capture HEAD immediately before each rhino spawns (serial groups run hours apart)
         base_sha = git_head(root)
-        command = claude_command(
-            rhino.model,
-            rhino.cap_usd,
-            f"rom-{rhino.name}",
-            rhino_prompt(rhino, user_present),
-            sheet.scaffolding,
-        )
+        prompt = rhino_prompt(rhino, user_present)
+        if harness == "agy":
+            worktree = ensure_agy_worktree(root, rhino.name)
+            resolved_model = resolve_model(rhino.model, "agy")
+            command = agy_command(rhino.model, prompt, sheet.scaffolding)
+            raw_result = run_agy_session(command, worktree, resolved_model)
+        else:
+            command = claude_command(
+                rhino.model,
+                rhino.cap_usd,
+                f"rom-{rhino.name}",
+                prompt,
+                sheet.scaffolding,
+            )
+            raw_result = run_session(command, root)
         finished = finish_rhino(
-            root, main_path, rhino, run_session(command, root), base_sha=base_sha
+            root,
+            main_path,
+            rhino,
+            raw_result,
+            base_sha=base_sha,
+            harness=harness,
         )
         write_json_atomic(partial_path(sheet, rhino.name), finished)
         results.append(finished)
@@ -598,7 +986,7 @@ def scaffolding_notice(scaffolding: Scaffolding) -> str:
     )
 
 
-def launch(sheet: Sheet, session: str, user_present: bool) -> int:
+def launch(sheet: Sheet, session: str, user_present: bool, harness: str = "auto") -> int:
     if any(rhino.device for rhino in sheet.rhinos) and not user_present:
         raise Refused("a rhino needs a device; hardware rhinos run only with --user-present")
     root = repo_root(sheet.path.parent)
@@ -610,10 +998,10 @@ def launch(sheet: Sheet, session: str, user_present: bool) -> int:
     for rhino in sheet.rhinos:
         if (root / ".claude" / "worktrees" / f"rom-{rhino.name}").exists():
             raise Refused(f"worktree rom-{rhino.name} already exists; remove it or rename")
-    main_path = main_transcript(session)
+    active_harness, main_path = resolve_session(session, harness)
     total_usd = sum(rhino.cap_usd for rhino in sheet.rhinos) + sheet.owl_cap_usd
     models = [rhino.model for rhino in sheet.rhinos] + [sheet.owl_model]
-    print(f"rhino: {check_budget(main_path, models, total_usd)}")
+    print(f"rhino: {check_budget_for_harness(active_harness, main_path, models, total_usd)}")
     dirty = dirty_tracked_files(root)
     if dirty:
         print(
@@ -626,7 +1014,7 @@ def launch(sheet: Sheet, session: str, user_present: bool) -> int:
     results: list[dict[str, object]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=RHINOS_MAX) as pool:
         futures = [
-            pool.submit(run_group, root, main_path, sheet, group, user_present)
+            pool.submit(run_group, root, main_path, sheet, group, user_present, active_harness)
             for group in groups_of(sheet.rhinos)
         ]
         for future in futures:
@@ -634,7 +1022,11 @@ def launch(sheet: Sheet, session: str, user_present: bool) -> int:
     assert len(results) == len(sheet.rhinos)
     results_path = sheet.path.with_suffix(".results.json")
     distinct_shas = sorted({str(r["base_sha"]) for r in results if r.get("base_sha")})
-    recorded: dict[str, object] = {"complete": True, "rhinos": results}
+    recorded: dict[str, object] = {
+        "complete": True,
+        "harness": active_harness,
+        "rhinos": results,
+    }
     if len(distinct_shas) > 1:
         recorded["base_sha_mismatch"] = True
         print(
@@ -657,7 +1049,7 @@ def launch(sheet: Sheet, session: str, user_present: bool) -> int:
     uncounted = [result["name"] for result in results if result["transcript"] is None]
     if uncounted:
         print(
-            f"rhino: transcripts not found for {uncounted}; their spend is NOT counted by guard.py",
+            f"rhino: transcripts not found for {uncounted}; their spend is NOT counted by guard",
             file=sys.stderr,
         )
     crashed = any(result["status"] == "crashed" for result in results)
@@ -686,7 +1078,7 @@ def validate_results_complete(sheet: Sheet, recorded: dict[str, object]) -> None
         )
 
 
-def owl(sheet: Sheet, session: str, user_present: bool) -> int:
+def owl(sheet: Sheet, session: str, user_present: bool, harness: str = "auto") -> int:
     if any(rhino.device for rhino in sheet.rhinos) and not user_present:
         raise Refused("the Owl re-runs hardware rhinos; run it only with --user-present")
     results_path = sheet.path.with_suffix(".results.json")
@@ -696,40 +1088,50 @@ def owl(sheet: Sheet, session: str, user_present: bool) -> int:
     if recorded is None:
         raise Refused(f"rhino results at {results_path} is not a JSON object")
     validate_results_complete(sheet, recorded)
+    if not OWL_BRIEF_PATH.is_file():
+        raise Refused(f"missing Owl brief at {OWL_BRIEF_PATH}; re-sync rhino-owl plugin")
     root = repo_root(sheet.path.parent)
     push_urls = explicit_push_urls(root)
     if push_urls:
         raise Refused(
             f"a remote sets its own pushurl, which the push fence can't rewrite: {push_urls}"
         )
-    main_path = main_transcript(session)
-    print(f"rhino: owl {check_budget(main_path, [sheet.owl_model], sheet.owl_cap_usd)}")
+    active_harness, main_path = resolve_session(session, harness)
+    budget_msg = check_budget_for_harness(
+        active_harness, main_path, [sheet.owl_model], sheet.owl_cap_usd
+    )
+    print(f"rhino: owl {budget_msg}")
     ledger_path = sheet.path.parent / "proposed-ledger.md"
     prompt = (
         OWL_BRIEF_PATH.read_text() + f"\n\nLaunch sheet: {sheet.path}\n"
         f"Rhino results: {results_path}\nEvidence folder: {evidence_dir(sheet)}\n"
         f"Ledger rows go to: {ledger_path}\n"
     )
-    result = run_session(
-        claude_command(
-            sheet.owl_model,
-            sheet.owl_cap_usd,
-            None,
-            prompt,
-            denied_tools=OWL_DENIED_TOOLS,
-        ),
-        root,
-    )
+    if active_harness == "agy":
+        resolved_model = resolve_model(sheet.owl_model, "agy")
+        command = agy_command(sheet.owl_model, prompt, denied_rules=AGY_OWL_DENIED_RULES)
+        result = run_agy_session(command, root, resolved_model)
+    else:
+        result = run_session(
+            claude_command(
+                sheet.owl_model,
+                sheet.owl_cap_usd,
+                None,
+                prompt,
+                denied_tools=OWL_DENIED_TOOLS,
+            ),
+            root,
+        )
     result.setdefault("status", "done")
-    result["transcript"] = copy_transcript(main_path, result.get("session"))
+    result["transcript"] = copy_transcript_for_harness(
+        active_harness, main_path, result.get("session")
+    )
     stamp_proposed_ledger(ledger_path, sheet.path.stem, str(result["status"]))
     recorded["owl"] = result
     write_json_atomic(results_path, recorded)
     print(f"rhino: owl {result['status']} ${result.get('cost_usd')}")
     if result["transcript"] is None:
-        print(
-            "rhino: owl transcript not found; its spend is NOT counted by guard.py", file=sys.stderr
-        )
+        print("rhino: owl transcript not found; its spend is NOT counted by guard", file=sys.stderr)
     return 0 if result["status"] == "done" and result["transcript"] is not None else 1
 
 
@@ -778,7 +1180,8 @@ def remove(sheet: Sheet) -> int:
 # -- entry
 
 USAGE = (
-    "usage: rhino.py launch|owl --sheet PATH --session ID [--user-present]\n"
+    "usage: rhino.py launch|owl --sheet PATH --session ID"
+    " [--harness auto|claude|agy] [--user-present]\n"
     "       rhino.py remove --sheet PATH"
 )
 
@@ -792,10 +1195,13 @@ def parse_args(argv: list[str]) -> dict[str, str]:
         flag = rest.pop(0)
         if flag == "--user-present":
             values["user-present"] = "yes"
-        elif flag in ("--sheet", "--session") and rest and flag[2:] not in values:
+        elif flag in ("--sheet", "--session", "--harness") and rest and flag[2:] not in values:
             values[flag[2:]] = rest.pop(0)
         else:
             raise Refused(f"bad argument {flag}\n{USAGE}")
+    harness = values.setdefault("harness", "auto")
+    if harness not in HARNESSES:
+        raise Refused(f"bad --harness {harness!r}; expected one of {HARNESSES}\n{USAGE}")
     needed = ["sheet"] + (["session"] if values["command"] != "remove" else [])
     missing = [name for name in needed if name not in values]
     if missing:
@@ -809,9 +1215,9 @@ def main(argv: list[str]) -> int:
         sheet = load_sheet(Path(args["sheet"]))
         present = "user-present" in args
         if args["command"] == "launch":
-            return launch(sheet, args["session"], present)
+            return launch(sheet, args["session"], present, harness=args["harness"])
         if args["command"] == "owl":
-            return owl(sheet, args["session"], present)
+            return owl(sheet, args["session"], present, harness=args["harness"])
         return remove(sheet)
     except Refused as err:
         print(f"rhino: refused: {err}", file=sys.stderr)

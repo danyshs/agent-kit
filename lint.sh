@@ -63,8 +63,8 @@ sh_parse() {
 }
 check "sh parse" "${#sh[@]}" sh_parse "${sh[@]}"
 
-# guard.py and prices.json ship in three places; shared/guards is the source of truth
-copies=(guard.py prices.json)
+# guard.py, agy_guard.py, and prices.json ship in three places; shared/guards is the source of truth
+copies=(guard.py agy_guard.py prices.json)
 # shellcheck disable=SC2329  # called by name through check below
 copies_match() {
   local name bad=0
@@ -74,7 +74,7 @@ copies_match() {
   done
   return "$bad"
 }
-check "copies match" 2 copies_match
+check "copies match" 3 copies_match
 
 # every plugin's rule loads in every session at once; detail belongs in a skill.
 # 400 for the 8 always-on rules; raise only with a new rule, and trim first

@@ -12,7 +12,7 @@ Needs [`guards`](../guards/README.md), which counts each run's spend like any su
 |---|---|---|
 | Rule | `rules/rhino-owl.1.json` ([plain copy](../../rules/rhino-owl.md)) | In context from the start of every session: when a question calls for it |
 | Skill | `skills/rhino-owl/SKILL.md` | Claude reads it before proposing a run: roles, hard lines, how to write and run a launch sheet, and the clean-room rules (distill to fact rows, then build blind) |
-| Helper script | `scripts/rhino.py` | Only when Claude runs an exploration: starts the rhinos and then the Owl, whose brief is `brief/owl-brief.md`. It ships its own copy of `guard.py` and `prices.json` |
+| Helper script | `scripts/rhino.py` | Only when running an exploration (Claude Code or Antigravity, auto-detected from `--session`): starts the rhinos and then the Owl, whose brief is `brief/owl-brief.md`. Ships synced copies of `guard.py`, `agy_guard.py`, and `prices.json` |
 | Tests | `tests/test_rhino.py` | `python3 -I plugins/rhino-owl/tests/test_rhino.py` |
 
 ## Finding out by running things
@@ -29,7 +29,7 @@ flowchart LR
     R1 & R2 & R3 -.-> X["Rhino code thrown away"]
 ```
 
-- **Rhinos** each charge down one route with almost no planning. Each is a headless `claude -p` run in its own git worktree, with a dollar cap, the OS sandbox and a deny list. A rhino can't push: the launch sets git's push URL to a dead one, and refuses a remote that sets its own. A failed rhino is a finding, not a waste.
+- **Rhinos** each charge down one route with almost no planning. Each runs headless (`claude -p` on Claude Code, `agy -p` on Antigravity; `opus <-> neon`, `sonnet <-> helium`, `haiku <-> hydrogen`) in its own git worktree, with the OS sandbox, a deny list and a git push fence. A rhino can't push: the launch sets git's push URL to a dead one, and refuses a remote that sets its own. A failed rhino is a finding, not a waste.
 - **Controls** make comparisons rest on results, not opinion.
 - **The Owl** never picks a winner; that's your call. Building the real thing afterwards is a normal task, with the Owl's rows as evidence.
 - **Rhinos start bare on purpose:** none of your rules, CLAUDE.md, settings, hooks, plugins or MCP servers. That keeps them cheap. To load your rules anyway, ask Claude to add `scaffolding` to the launch sheet (the skill shows how). It can load your user or project settings, or only the rule files you name. A heavier start comes out of each rhino's cap, so raise the caps to match.
