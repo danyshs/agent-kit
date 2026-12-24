@@ -1,6 +1,6 @@
 ---
 name: rhino-owl
-version: "1.2.0"
+version: "1.3.0"
 description: How to run a Rhino-Owl exploration: the launch sheet format, the launcher's commands, what it checks and doesn't, and where results land. Read before writing a launch sheet.
 ---
 
@@ -42,6 +42,7 @@ JSON, next to the work (e.g. `rom/<topic>.json`):
 - `stop_point`: "works, shown by <output>" or "fails at <named call> with the captured error".
   The launcher only checks it's there; making it checkable is on the writer.
 - `device` is optional. Rhinos sharing one run one after another; the rest run in parallel.
+- `read_dirs` is optional: up to 8 existing absolute directories outside the repo (never `/` or `$HOME`) granted read-only `read_file(...)` access on Antigravity alongside `/tmp` (`/private/tmp`).
 - `scaffolding` is optional and off by default; see below before using it.
 
 ## Rhinos start bare on purpose
@@ -94,7 +95,7 @@ Checked (refuses with exit 2):
 - `owl` needs the complete results file (`"complete": true` and every rhino name in the sheet present), which `launch` writes atomically only after every rhino has stopped; it also checks `explicit_push_urls` just like `launch`.
 - `remove` needs the Owl's status `done` and the evidence folder present. Cleaning up worktrees after an aborted/crashed launch stays a manual user shell command (no `--force-abort` agent bypass).
 
-Each Claude run: `claude -p` with a dollar cap, a 2-hour (`7200s`) wall clock, the OS sandbox (writes only under its working directory), a deny list (Agent, sudo, git push, defaults write; Owl adds best-effort prefix denies on git commit/checkout/reset/switch/restore, though `git -C` can bypass prefix denies), and no CLAUDE.md, rules, hooks or MCP servers, user's or project's. Each Antigravity run: `agy -p` inside a git worktree created at `<repo>/.claude/worktrees/rom-<name>`, with `--sandbox`, `--mode accept-edits`, `--no-server`, `--disable-slash-commands`, `--print-timeout 7200s`, and `--settings` enforcing `toolPermission: proceed-in-sandbox` plus `permissions.deny` (`mcp(*)`, `command(sudo)`, `command(git push)`, `command(defaults write)`; Owl adds `git commit/checkout/reset/switch/restore`). Every rhino gets neutral framing (no `"expected to be weaker"` label) plus an explicit no-substitution mandate so controls stay faithful without expectancy bias. Its transcript is copied to `<main session>/rhinos/`, where `guard.py` / `agy_guard.py` counts it.
+Each Claude run: `claude -p` with a dollar cap, a 2-hour (`7200s`) wall clock, the OS sandbox (writes only under its working directory), a deny list (Agent, sudo, git push, defaults write; Owl adds best-effort prefix denies on git commit/checkout/reset/switch/restore, though `git -C` can bypass prefix denies), and no CLAUDE.md, rules, hooks or MCP servers, user's or project's. Each Antigravity run: `agy -p` inside a git worktree created at `<repo>/.claude/worktrees/rom-<name>`, with `--sandbox`, `--mode accept-edits`, `--no-server`, `--disable-slash-commands`, `--print-timeout 7200s`, and `--settings` enforcing `toolPermission: proceed-in-sandbox`, `permissions.allow` for read-only temp roots (`/tmp`, `/private/tmp`) plus any sheet `read_dirs`, and `permissions.deny` (`mcp(*)`, `command(sudo)`, `command(git push)`, `command(defaults write)`; Owl adds `git commit/checkout/reset/switch/restore`). If an Antigravity rhino ends `unknown` after a permission denial, `rhino.py` records `permission_error` in `<sheet>.results.json` and surfaces it on stderr. Every rhino gets neutral framing (no `"expected to be weaker"` label) plus an explicit no-substitution mandate so controls stay faithful without expectancy bias. Its transcript is copied to `<main session>/rhinos/`, where `guard.py` / `agy_guard.py` counts it.
 
 Not checked: two launches at once both see the full budget; devices are fenced only by the prompt; nothing blocks a bare `claude -p` or `agy -p`; `agy -p` has no `--max-budget-usd` flag (wall-clock timeout and pre-launch budget checks enforce bounds instead).
 

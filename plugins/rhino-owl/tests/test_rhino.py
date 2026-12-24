@@ -358,6 +358,9 @@ class RhinoAntigravityTests(unittest.TestCase):
         o_cfg = json.loads(owl_cmd[owl_cmd.index("--settings") + 1])
         self.assertTrue(r_cfg["enableTerminalSandbox"])
         self.assertEqual(r_cfg["toolPermission"], "proceed-in-sandbox")
+        r_allow = r_cfg["permissions"]["allow"]
+        self.assertIn("read_file(/tmp)", r_allow)
+        self.assertFalse(any(rule.startswith("write_file(") for rule in r_allow))
         r_deny = r_cfg["permissions"]["deny"]
         o_deny = o_cfg["permissions"]["deny"]
         self.assertIn("mcp(*)", r_deny)
@@ -468,6 +471,39 @@ class RhinoAntigravityTests(unittest.TestCase):
         self.assertEqual(len(copied), 3)
         ledger = (self.root / "rom" / "proposed-ledger.md").read_text(encoding="utf-8")
         self.assertIn("<!-- rhino-owl batch: topic | status: done | expires_at:", ledger)
+
+    def test_parse_read_dirs_and_permission_denial_diagnostics(self) -> None:
+        extra = self.base / "shared_data"
+        extra.mkdir()
+        parsed = cast(tuple[str, ...], self.rhino.parse_read_dirs({"read_dirs": [str(extra)]}))
+        self.assertIn(str(extra), parsed)
+        cmd = cast(list[str], self.rhino.agy_command("sonnet", "prompt", read_dirs=parsed))
+        allow = json.loads(cmd[cmd.index("--settings") + 1])["permissions"]["allow"]
+        self.assertIn(f"read_file({extra.resolve()})", allow)
+
+        # Refuse broad roots (/ and $HOME) and missing/relative paths
+        for bad in (["/"], [str(Path.home())], ["relative/dir"], ["/nonexistent/path/xyz"]):
+            with self.assertRaises(self.rhino.Refused):
+                self.rhino.parse_read_dirs({"read_dirs": bad})
+
+        # Multi-line agy permission denial extracts the matching line, not the timestamp header
+        denied_log = self._write_agy_transcript(
+            "sess-denied",
+            [
+                {
+                    "type": "GENERIC",
+                    "content": (
+                        "Created At: 2026-12-24T15:21:45-05:00\n"
+                        "Completed At: 2026-12-24T15:21:45-05:00\n"
+                        "Encountered error: permission check failed for read_file(/etc/passwd)"
+                    ),
+                }
+            ],
+        )
+        err = self.rhino.extract_agy_permission_error(str(denied_log))
+        self.assertIsNotNone(err)
+        self.assertIn("permission check failed", str(err))
+        self.assertNotIn("Created At:", str(err))
 
     def test_parse_args_accepts_harness_and_refuses_invalid(self) -> None:
         ok = cast(

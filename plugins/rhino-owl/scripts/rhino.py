@@ -100,6 +100,9 @@ AGY_OWL_DENIED_RULES = AGY_DENIED_RULES + (
     "command(git switch)",
     "command(git restore)",
 )
+READ_DIRS_MAX = 8
+AGY_TRANSCRIPT_SCAN_BYTES_MAX = 4 * 1024 * 1024
+AGY_PERM_DENY_PATTERNS = ("permission check failed", "user denied permission")
 # Cross-harness model equivalence: Opus <-> Neon, Sonnet <-> Helium, Haiku <-> Hydrogen
 AGY_MODEL_ALIASES: dict[str, str] = {
     "opus": "gemini-4-neon-high",
@@ -192,6 +195,7 @@ class Sheet:
     owl_model: str
     owl_cap_usd: float
     scaffolding: Scaffolding
+    read_dirs: tuple[str, ...] = ()
 
 
 # -- the launch sheet
@@ -281,6 +285,33 @@ def parse_scaffolding(raw: dict[str, object], base: Path) -> Scaffolding:
     return Scaffolding(tuple(names), tuple(str(base / path) for path in paths), rules_text)
 
 
+def parse_read_dirs(raw: dict[str, object]) -> tuple[str, ...]:
+    """Optional absolute read-only directories outside the repo (e.g. cached fixtures)."""
+    value = raw.get("read_dirs")
+    if value is None:
+        return ()
+    items = as_list(value)
+    if items is None or len(items) > READ_DIRS_MAX:
+        raise Refused(f"read_dirs: expected a list of at most {READ_DIRS_MAX} paths")
+    home_resolved = Path.home().resolve()
+    out: list[str] = []
+    seen: set[str] = set()
+    for idx, entry in enumerate(items):
+        if not isinstance(entry, str) or not entry.strip():
+            raise Refused(f"read_dirs[{idx}]: must be a non-empty absolute directory path")
+        raw_path = Path(entry.strip()).expanduser()
+        if not raw_path.is_absolute() or not raw_path.is_dir():
+            raise Refused(f"read_dirs[{idx}]: {entry!r} must be an existing absolute directory")
+        resolved = raw_path.resolve()
+        if resolved == Path("/") or resolved == home_resolved:
+            raise Refused(f"read_dirs[{idx}]: refusing broad root {resolved}")
+        for candidate in (str(raw_path), str(resolved)):
+            if candidate not in seen:
+                seen.add(candidate)
+                out.append(candidate)
+    return tuple(out)
+
+
 def load_sheet(path: Path) -> Sheet:
     if not path.is_file() or path.stat().st_size > SHEET_BYTES_MAX:
         raise Refused(f"sheet {path} is missing or over {SHEET_BYTES_MAX} bytes")
@@ -299,8 +330,14 @@ def load_sheet(path: Path) -> Sheet:
         raise Refused("rhino names must be unique")
     owl_model = text_field(raw, "owl_model", "sheet")
     scaffolding = parse_scaffolding(raw, path.resolve().parent)
+    read_dirs = parse_read_dirs(raw)
     sheet = Sheet(
-        path.resolve(), rhinos, owl_model, cap_field(raw, "owl_cap_usd", "sheet"), scaffolding
+        path.resolve(),
+        rhinos,
+        owl_model,
+        cap_field(raw, "owl_cap_usd", "sheet"),
+        scaffolding,
+        read_dirs,
     )
     assert len(sheet.rhinos) <= RHINOS_MAX
     return sheet
@@ -564,11 +601,36 @@ def claude_command(
     return command
 
 
-def agy_settings(denied_rules: tuple[str, ...]) -> dict[str, object]:
+def agy_allow_rules(read_dirs: tuple[str, ...] = ()) -> list[str]:
+    """Allow read_file on temp roots (matching --sandbox) plus explicit sheet read_dirs."""
+    candidates: list[str] = ["/tmp", tempfile.gettempdir()]
+    resolved_extras: list[str] = []
+    for raw in (*candidates, *read_dirs):
+        p = Path(raw)
+        resolved_extras.append(str(p))
+        try:
+            resolved_extras.append(str(p.resolve()))
+        except OSError:
+            pass
+    rules: list[str] = []
+    seen: set[str] = set()
+    for item in resolved_extras:
+        if item and item not in seen:
+            seen.add(item)
+            rules.append(f"read_file({item})")
+    return rules
+
+
+def agy_settings(
+    denied_rules: tuple[str, ...], read_dirs: tuple[str, ...] = ()
+) -> dict[str, object]:
     return {
         "enableTerminalSandbox": True,
         "toolPermission": "proceed-in-sandbox",
-        "permissions": {"deny": list(denied_rules)},
+        "permissions": {
+            "allow": agy_allow_rules(read_dirs),
+            "deny": list(denied_rules),
+        },
     }
 
 
@@ -578,6 +640,7 @@ def agy_command(
     scaffolding: Scaffolding = NO_SCAFFOLDING,
     *,
     denied_rules: tuple[str, ...] = AGY_DENIED_RULES,
+    read_dirs: tuple[str, ...] = (),
 ) -> list[str]:
     resolved_model = resolve_model(model, "agy")
     full_prompt = f"{scaffolding.rules_text}\n\n{prompt}" if scaffolding.rules_text else prompt
@@ -597,7 +660,7 @@ def agy_command(
         "--print-timeout",
         f"{RUN_TIMEOUT_S}s",
         "--settings",
-        json.dumps(agy_settings(denied_rules), separators=(",", ":")),
+        json.dumps(agy_settings(denied_rules, read_dirs), separators=(",", ":")),
     ]
 
 
@@ -849,6 +912,36 @@ def copy_agy_transcript(main_path: Path, session: object) -> str | None:
     return str(found[0])
 
 
+def extract_agy_permission_error(transcript: object) -> str | None:
+    """Return the first permission-denial error snippet from an agy transcript, else None."""
+    if not isinstance(transcript, str) or not transcript:
+        return None
+    path = Path(transcript)
+    if not path.is_file():
+        return None
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(AGY_TRANSCRIPT_SCAN_BYTES_MAX)
+    except OSError:
+        return None
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        lowered = line.lower()
+        if not any(pat in lowered for pat in AGY_PERM_DENY_PATTERNS):
+            continue
+        try:
+            rec = as_object(json.loads(line))
+        except json.JSONDecodeError:
+            rec = None
+        text = rec.get("content") if rec is not None else None
+        if isinstance(text, str) and text.strip():
+            for subline in text.splitlines():
+                if any(pat in subline.lower() for pat in AGY_PERM_DENY_PATTERNS):
+                    return subline.strip()[:240]
+            return text.strip().splitlines()[0][:240]
+        return line.strip()[:240]
+    return None
+
+
 def copy_transcript_for_harness(harness: str, main_path: Path, session: object) -> str | None:
     if harness == "agy":
         return copy_agy_transcript(main_path, session)
@@ -882,6 +975,8 @@ def rhino_prompt(rhino: Rhino, user_present: bool) -> str:
         " is 'STATUS: done', or 'STATUS: waiting-human' if a person must look at or do something"
         " physical; then first append the request (what to do, what to report) to human-queue.md.\n"
         "Stay inside the current directory. Do not spawn subagents."
+        " If any command or tool call is denied or fails permanently, record the exact error in"
+        " rhino.log before exiting."
         " No sudo, git push, defaults write or system settings."
     )
 
@@ -909,14 +1004,19 @@ def finish_rhino(
             handle.write(f"STATUS: {result['status']}\n")
     if "status" not in result:
         result["status"] = logged_status(log)
+    copied_transcript = copy_transcript_for_harness(harness, main_path, result.get("session"))
     result.update(
         name=rhino.name,
         label=rhino.label,
         base_sha=base_sha,
         worktree=str(worktree),
         log=str(log),
-        transcript=copy_transcript_for_harness(harness, main_path, result.get("session")),
+        transcript=copied_transcript,
     )
+    if harness == "agy" and result["status"] == "unknown":
+        perm_err = extract_agy_permission_error(copied_transcript)
+        if perm_err is not None:
+            result["permission_error"] = perm_err
     assert result["status"] in ("done", "waiting-human", "capped", "crashed", "unknown")
     return result
 
@@ -937,7 +1037,7 @@ def run_group(
         if harness == "agy":
             worktree = ensure_agy_worktree(root, rhino.name)
             resolved_model = resolve_model(rhino.model, "agy")
-            command = agy_command(rhino.model, prompt, sheet.scaffolding)
+            command = agy_command(rhino.model, prompt, sheet.scaffolding, read_dirs=sheet.read_dirs)
             raw_result = run_agy_session(command, worktree, resolved_model)
         else:
             command = claude_command(
@@ -1045,6 +1145,17 @@ def launch(sheet: Sheet, session: str, user_present: bool, harness: str = "auto"
             part.unlink()
     for result in results:
         print(f"rhino: {result['name']} {result['status']} ${result.get('cost_usd')}")
+        if result.get("permission_error"):
+            print(
+                f"rhino: NOTICE {result['name']} hit permission denial:"
+                f" {result['permission_error']}",
+                file=sys.stderr,
+            )
+        elif result["status"] == "unknown" and not Path(str(result["log"])).is_file():
+            print(
+                f"rhino: NOTICE {result['name']} exited unknown with no rhino.log",
+                file=sys.stderr,
+            )
     print(f"rhino: results in {results_path}")
     uncounted = [result["name"] for result in results if result["transcript"] is None]
     if uncounted:
@@ -1109,7 +1220,12 @@ def owl(sheet: Sheet, session: str, user_present: bool, harness: str = "auto") -
     )
     if active_harness == "agy":
         resolved_model = resolve_model(sheet.owl_model, "agy")
-        command = agy_command(sheet.owl_model, prompt, denied_rules=AGY_OWL_DENIED_RULES)
+        command = agy_command(
+            sheet.owl_model,
+            prompt,
+            denied_rules=AGY_OWL_DENIED_RULES,
+            read_dirs=sheet.read_dirs,
+        )
         result = run_agy_session(command, root, resolved_model)
     else:
         result = run_session(
