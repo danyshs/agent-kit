@@ -1,0 +1,10 @@
+{
+  "name": "session-ctl",
+  "displayName": "Session Control",
+  "version": "0.2.0",
+  "description": "Rust single-binary rewrite of Session Control with exhaustive state machines, fail-closed Pixel leasing, pause/resume, Rules Table, and cybernetic dashboard.",
+  "author": {
+    "name": "danyshs"
+  },
+  "logo": "assets/logo.svg"
+}

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Session Control</title>
+  <style>/*__INLINE_CSS__*/</style>
+</head>
+<body>
+  <div class="shell">
+    <header class="masthead">
+      <div class="masthead-bar">
+        <div class="brand">
+          <h1>Session Control</h1>
+          <span id="conn-state" class="conn-state" aria-live="polite">Connecting...</span>
+          <button type="button" id="btn-refresh" class="btn-secondary btn-compact" title="Sync chats and Pixel status now">Refresh</button>
+        </div>
+        <nav class="tabs" role="tablist" aria-label="Dashboard sections">
+          <button type="button" role="tab" id="tab-sessions" class="tab active" data-tab="sessions" aria-selected="true" aria-controls="panel-sessions">
+            <span>Sessions</span>
+            <span id="tab-count-attention" class="tab-count hidden">0</span>
+          </button>
+          <button type="button" role="tab" id="tab-rules" class="tab" data-tab="rules" aria-selected="false" aria-controls="panel-rules" tabindex="-1">
+            <span>Rules</span>
+            <span id="tab-count-rules" class="tab-count neutral">0</span>
+          </button>
+          <button type="button" role="tab" id="tab-receipts" class="tab" data-tab="receipts" aria-selected="false" aria-controls="panel-receipts" tabindex="-1">
+            <span>Receipts &amp; Log</span>
+            <span id="tab-count-receipts" class="tab-count neutral hidden">0</span>
+          </button>
+        </nav>
+      </div>
+
+      <section id="device-strip" class="dispatch-deck" aria-label="Pixel hardware status and pause controls">
+        <div class="loading-box">Connecting to Session Control daemon...</div>
+      </section>
+    </header>
+
+    <div id="status-banner" class="error-banner hidden" role="alert">
+      <span id="status-banner-text"></span>
+      <button type="button" id="btn-retry" class="btn-secondary">Retry Now</button>
+    </div>
+
+    <main id="panel-sessions" class="panel" role="tabpanel" aria-labelledby="tab-sessions">
+      <div class="loading-box">Loading active sessions and leases...</div>
+    </main>
+
+    <main id="panel-rules" class="panel hidden" role="tabpanel" aria-labelledby="tab-rules" hidden>
+      <div id="rules-dynamic">
+        <div class="loading-box">Loading rules table...</div>
+      </div>
+
+      <details id="rule-editor-drawer" class="editor-drawer">
+        <summary class="editor-summary">
+          <span class="editor-summary-title">Add or Update Rule</span>
+          <span class="muted">Create a global or per-chat hook or prompt policy</span>
+        </summary>
+        <form id="rule-form" class="rule-form" novalidate>
+          <div class="field">
+            <label for="f-rule-id">Rule ID</label>
+            <input id="f-rule-id" name="rule_id" placeholder="e.g. cooldown_override" required />
+          </div>
+          <div class="field">
+            <label for="f-rule-name">Display Name</label>
+            <input id="f-rule-name" name="name" placeholder="e.g. Fast Sweep Cooldown" required />
+          </div>
+          <div class="field">
+            <label for="f-enforcement">Enforcement</label>
+            <select id="f-enforcement" name="enforcement">
+              <option value="prompt">Prompt rule (injected on turn start)</option>
+              <option value="hook">Hook template (deterministic, 0 tokens)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-category">Category</label>
+            <select id="f-category" name="category">
+              <option value="autopilot">Autopilot</option>
+              <option value="resource">Resource</option>
+              <option value="handoff">Handoff</option>
+              <option value="park">Park / Escalate</option>
+              <option value="alert">Alert</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-scope">Scope</label>
+            <input id="f-scope" name="scope" value="global" placeholder="global or conversation ID" />
+          </div>
+          <div class="field hidden" id="field-template">
+            <label for="f-template">Hook Template</label>
+            <select id="f-template" name="template_type">
+              <option value="resource_lease">resource_lease</option>
+              <option value="pixel_idle_kill">pixel_idle_kill</option>
+              <option value="pixel_start_use_timeout">pixel_start_use_timeout</option>
+              <option value="pixel_screen_dim">pixel_screen_dim</option>
+              <option value="pixel_thermal_cooldown">pixel_thermal_cooldown</option>
+              <option value="pixel_unplanned_autoresume">pixel_unplanned_autoresume</option>
+              <option value="stuck_run_timeout">stuck_run_timeout</option>
+              <option value="autopilot_turn_cap">autopilot_turn_cap</option>
+              <option value="prearmed_egm_advance">prearmed_egm_advance</option>
+              <option value="alert_debounce">alert_debounce</option>
+            </select>
+          </div>
+          <div class="field field-wide">
+            <label for="f-body" id="label-body">Prompt Policy (max 400 characters)</label>
+            <textarea id="f-body" name="body" rows="3" placeholder="Plain-English instruction injected into enrolled chats."></textarea>
+          </div>
+          <div class="form-footer">
+            <span id="rule-form-feedback" class="form-feedback" aria-live="polite"></span>
+            <button type="submit" class="btn-accent">Save Rule</button>
+          </div>
+        </form>
+      </details>
+    </main>
+
+    <main id="panel-receipts" class="panel hidden" role="tabpanel" aria-labelledby="tab-receipts" hidden>
+      <div class="loading-box">Loading receipts and audit log...</div>
+    </main>
+  </div>
+  <script type="module">/*__INLINE_JS__*/</script>
+</body>
+</html>

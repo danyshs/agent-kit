@@ -31,7 +31,7 @@ check() {
   fi
 }
 
-for tool in ruff pyright shellcheck uvx; do
+for tool in ruff pyright shellcheck uvx cargo; do
   command -v "$tool" >/dev/null 2>&1 || { echo "lint: missing $tool"; exit 1; }
 done
 
@@ -44,6 +44,13 @@ check "pyright trajectory" "$(files 'tools/trajectory/*.py' | wc -l | tr -d ' ')
   pyright --warnings -p tools/trajectory
 check "pyright evals" "$(files 'tools/evals/*.py' | wc -l | tr -d ' ')" \
   pyright --warnings -p tools/evals
+
+rs=()
+while IFS= read -r f; do rs+=("$f"); done < <(files 'personal/session-ctl/src/*.rs')
+check "rustfmt session-ctl" "${#rs[@]}" \
+  cargo fmt --manifest-path personal/session-ctl/Cargo.toml --check
+check "clippy session-ctl" "${#rs[@]}" \
+  cargo clippy --locked --manifest-path personal/session-ctl/Cargo.toml --all-targets -- -D warnings
 
 # shell scripts have no extension or .sh; find them by their #! line
 sh=()

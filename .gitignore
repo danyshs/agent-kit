@@ -1,2 +1,5 @@
-cat: .gitignore: No such file or directory
 __pycache__/
+personal/session-ctl/ui/node_modules/
+personal/session-ctl/ui/dist/
+personal/session-ctl/target/
+personal/session-ctl/bin/

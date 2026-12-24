@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "session_ctl": {
+      "command": "/usr/bin/env",
+      "args": ["${PLUGIN_ROOT}/bin/session-ctl", "mcp", "--plugin-root", "${PLUGIN_ROOT}"]
+    }
+  }
+}

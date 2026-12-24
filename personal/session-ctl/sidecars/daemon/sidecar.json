@@ -1,0 +1,11 @@
+{
+  "command": "sh",
+  "args": ["run.sh"],
+  "restart_policy": "always",
+  "display_name": "Session Control Daemon (Rust)",
+  "description": "Rust single-writer coordinator daemon for Pixel hardware leasing, live ADB probing, Rules Table state, and idle session wakeups.",
+  "has_web_ui": false,
+  "agent_permissions": {
+    "allows_user_interactions": false
+  }
+}

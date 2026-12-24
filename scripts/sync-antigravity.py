@@ -28,8 +28,8 @@ from typing import cast
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DEST = Path("~/.gemini/config/plugins").expanduser()
 DEFAULT_BUILTIN = Path("~/.gemini/antigravity/builtin/plugins").expanduser()
-PERSONAL_PLUGINS = ("attention-levels", "code-voice", "turn-sound")
-MANIFEST_FIELDS = ("name", "description", "version", "author")
+PERSONAL_PLUGINS = ("attention-levels", "code-voice", "session-ctl", "turn-sound")
+MANIFEST_FIELDS = ("name", "displayName", "description", "version", "author", "logo")
 
 NATIVE_HOOKS: dict[str, dict[str, object]] = {
     "guards": {
@@ -94,6 +94,36 @@ NATIVE_HOOKS: dict[str, dict[str, object]] = {
                     "timeout": 10,
                 }
             ]
+        }
+    },
+    "session-ctl": {
+        "session-ctl": {
+            "PreToolUse": [
+                {
+                    "matcher": "run_command|call_mcp_tool|invoke_subagent",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "./bin/session-ctl hook --event pretool",
+                            "timeout": 5,
+                        }
+                    ],
+                }
+            ],
+            "PreInvocation": [
+                {
+                    "type": "command",
+                    "command": "./bin/session-ctl hook --event preinv",
+                    "timeout": 5,
+                }
+            ],
+            "Stop": [
+                {
+                    "type": "command",
+                    "command": "./bin/session-ctl hook --event stop",
+                    "timeout": 10,
+                }
+            ],
         }
     },
 }
@@ -262,9 +292,14 @@ def sync_one(
         shutil.copytree(src_dir / "scripts", target / "scripts")
         parts.append("scripts")
 
-    if (src_dir / "brief").is_dir():
-        shutil.copytree(src_dir / "brief", target / "brief")
-        parts.append("brief")
+    if (src_dir / "mcp_config.json").is_file():
+        shutil.copy2(src_dir / "mcp_config.json", target / "mcp_config.json")
+        parts.append("mcp=1")
+
+    for extra_dir in ("bin", "sidecars", "assets", "presets", "brief"):
+        if (src_dir / extra_dir).is_dir():
+            shutil.copytree(src_dir / extra_dir, target / extra_dir)
+            parts.append(extra_dir)
 
     rule_text = load_rule_text(repo_root, name, src_dir, is_personal, target)
     if rule_text is not None:

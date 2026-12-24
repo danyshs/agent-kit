@@ -1,0 +1,180 @@
+{
+  "name": "winlator-egm",
+  "description": "Winlator on-device perf sweeps, Gradle/ba-ship landing leases, Auto-AP internal forks, and pre-armed EGM advances.",
+  "rules": [
+    {
+      "rule_id": "pixel_winlator_apk",
+      "name": "Pixel Lease & Winlator APK SHA",
+      "enforcement": "hook",
+      "category": "resource",
+      "scope": "global",
+      "template_type": "resource_lease",
+      "params_json": {
+        "resource_id": "pixel",
+        "slots": 1,
+        "apk_package": "dev2.winlator"
+      },
+      "enabled": true
+    },
+    {
+      "rule_id": "winlator_idle_kill",
+      "name": "Stop Idle Winlator on Release",
+      "enforcement": "hook",
+      "category": "handoff",
+      "scope": "global",
+      "template_type": "pixel_idle_kill",
+      "params_json": {
+        "grace_s": 45,
+        "package_prefix": "winlator"
+      },
+      "enabled": true
+    },
+    {
+      "rule_id": "pixel_start_use_timeout",
+      "name": "Auto-Release Unstarted Pixel Lease (120s)",
+      "enforcement": "hook",
+      "category": "handoff",
+      "scope": "global",
+      "template_type": "pixel_start_use_timeout",
+      "params_json": {
+        "timeout_s": 120
+      },
+      "enabled": true
+    },
+    {
+      "rule_id": "pixel_screen_dim",
+      "name": "Min Brightness During Pixel Lease",
+      "enforcement": "hook",
+      "category": "handoff",
+      "scope": "global",
+      "template_type": "pixel_screen_dim",
+      "params_json": {
+        "brightness": 1
+      },
+      "enabled": true
+    },
+    {
+      "rule_id": "pixel_just_in_time_acquire",
+      "name": "Acquire Pixel Just-In-Time Only",
+      "enforcement": "prompt",
+      "category": "handoff",
+      "scope": "global",
+      "prompt_text": "Acquire or queue for Pixel via ctl_acquire_phone ONLY after all code edits, compiles, Gradle/arch-box builds, and script prep are DONE and your very next tool call is adb/android/frida/scrcpy. Never pre-book Pixel at step 1 of a multi-step build; unstarted leases auto-release after 120s.",
+      "enabled": true
+    },
+    {
+      "rule_id": "device_testing_hygiene",
+      "name": "Android/ADB Testing Hygiene",
+      "enforcement": "prompt",
+      "category": "handoff",
+      "scope": "global",
+      "prompt_text": "Device hygiene: call ctl_acquire_phone(game_name=\"<Game>\") when requesting or queueing Pixel runs. Immediately run am force-stop <pkg> on Winlator or any benchmarked app the moment a measurement finishes (never idle while cooling, analyzing, or editing). Save screen_brightness_mode and screen_brightness at start, set manual min (0, 1), and restore before handback.",
+      "enabled": true
+    },
+    {
+      "rule_id": "pixel_release_when_done",
+      "name": "Release Pixel Immediately When Done",
+      "enforcement": "prompt",
+      "category": "handoff",
+      "scope": "global",
+      "prompt_text": "Release Pixel via ctl_release_lease(resource_id='pixel') the moment ADB work finishes (before compiling, editing, or arch-box builds). For live manual human tests (ONLY with recent user go-ahead), call ctl_hold_phone_for_human(duration_min=15, reason='...', human_confirmed=true) before ending turn. To wait on another session, call ctl_defer_after instead of polling.",
+      "enabled": true
+    },
+    {
+      "rule_id": "pixel_thermal_cooldown",
+      "name": "Pixel Thermal Recovery (40 C Trigger -> 33 C)",
+      "enforcement": "hook",
+      "category": "handoff",
+      "scope": "global",
+      "template_type": "pixel_thermal_cooldown",
+      "params_json": {
+        "grant_below_c": 33.0,
+        "warn_above_c": 40.0
+      },
+      "enabled": true
+    },
+    {
+      "rule_id": "pixel_unplanned_autoresume",
+      "name": "Auto-Resume on Unplanned Reconnect/Unlock",
+      "enforcement": "hook",
+      "category": "handoff",
+      "scope": "global",
+      "template_type": "pixel_unplanned_autoresume",
+      "params_json": {
+        "enabled": true
+      },
+      "enabled": true
+    },
+    {
+      "rule_id": "gradle_build_lease",
+      "name": "Local Gradle Build Slot",
+      "enforcement": "hook",
+      "category": "resource",
+      "scope": "global",
+      "template_type": "resource_lease",
+      "params_json": {
+        "resource_id": "gradle-build",
+        "slots": 1,
+        "apk_package": null
+      },
+      "enabled": true
+    },
+    {
+      "rule_id": "ba_ship_branch_lease",
+      "name": "ba-ship Atomic Landing Lock",
+      "enforcement": "hook",
+      "category": "resource",
+      "scope": "global",
+      "template_type": "resource_lease",
+      "params_json": {
+        "resource_id": "branch:winlator-dev2-app:ba-ship",
+        "slots": 1,
+        "apk_package": null
+      },
+      "enabled": true
+    },
+    {
+      "rule_id": "auto_ap_internal_forks",
+      "name": "Auto-AP on Internal Technical Forks",
+      "enforcement": "prompt",
+      "category": "autopilot",
+      "scope": "global",
+      "prompt_text": "On internal technical forks (never product scope, UX, or visual quality bars), run antagonist then protagonist; if they converge with 0 split rows, adopt consensus and call ctl_record_receipt with a 2-line tradeoff summary.",
+      "enabled": true
+    },
+    {
+      "rule_id": "park_product_scope_and_visual",
+      "name": "Park Scope & Visual Checks for Human",
+      "enforcement": "prompt",
+      "category": "park",
+      "scope": "global",
+      "prompt_text": "Never guess on product scope, visual rendering quality, or antagonist/protagonist split rows: call ctl_request_human with a crisp reason and stop.",
+      "enabled": true
+    },
+    {
+      "rule_id": "prearmed_egm_advance",
+      "name": "Pre-Armed Mid-Pipeline EGM Stages",
+      "enforcement": "hook",
+      "category": "autopilot",
+      "scope": "global",
+      "template_type": "prearmed_egm_advance",
+      "params_json": {
+        "allowed_stages": ["egm-draft", "egm-review", "egm-resolve"]
+      },
+      "enabled": true
+    },
+    {
+      "rule_id": "alert_debounce_60s",
+      "name": "AFK Alert Debounce (60s / 30m Snooze)",
+      "enforcement": "hook",
+      "category": "alert",
+      "scope": "global",
+      "template_type": "alert_debounce",
+      "params_json": {
+        "blocked_seconds": 60,
+        "snooze_minutes": 30
+      },
+      "enabled": true
+    }
+  ]
+}

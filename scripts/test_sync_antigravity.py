@@ -69,9 +69,15 @@ class SyncAntigravityTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
 
         synced_names = sorted(p.name for p in self.dest.iterdir() if p.is_dir())
-        self.assertEqual(len(synced_names), 16)  # 13 public (no starter) + 3 personal
+        self.assertEqual(len(synced_names), 17)  # 13 public (no starter) + 4 personal
         self.assertNotIn("starter", synced_names)
-        for must_have in ("kit-router", "diff-adversary", "verify-harness", "attention-levels"):
+        for must_have in (
+            "kit-router",
+            "diff-adversary",
+            "verify-harness",
+            "attention-levels",
+            "session-ctl",
+        ):
             self.assertIn(must_have, synced_names)
 
         # .in_use preserved; stale Claude files cleaned up
@@ -98,12 +104,43 @@ class SyncAntigravityTest(unittest.TestCase):
             self.assertIn("tools: [read_file]", text)
             self.assertNotIn("model: sonnet", text)
 
-        # Root hooks.json ONLY for the 4 runtime-hook plugins
+        # Root hooks.json ONLY for the 5 runtime-hook plugins
         hooked = sorted(p.parent.name for p in self.dest.glob("*/hooks.json"))
-        self.assertEqual(hooked, ["attention-levels", "git-guards", "guards", "turn-sound"])
+        self.assertEqual(
+            hooked, ["attention-levels", "git-guards", "guards", "session-ctl", "turn-sound"]
+        )
         guards_hooks = json.loads((self.dest / "guards" / "hooks.json").read_text(encoding="utf-8"))
         matchers = [g["matcher"] for g in guards_hooks["guards"]["PreToolUse"]]
         self.assertEqual(matchers, ["invoke_subagent", "*"])
+
+        # session-ctl copies mcp_config, sidecars, assets, presets, hooks (and bin if built)
+        sc = self.dest / "session-ctl"
+        sc_manifest = json.loads((sc / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(sc_manifest["displayName"], "Session Control")
+        self.assertEqual(sc_manifest["logo"], "assets/logo.svg")
+        self.assertTrue((sc / "mcp_config.json").is_file())
+        if (REPO_ROOT / "personal" / "session-ctl" / "bin" / "session-ctl").is_file():
+            self.assertTrue((sc / "bin" / "session-ctl").is_file())
+        self.assertTrue((sc / "sidecars" / "daemon" / "sidecar.json").is_file())
+        self.assertTrue((sc / "assets" / "logo.svg").is_file())
+        self.assertTrue((sc / "assets" / "dashboard.html").is_file())
+        self.assertTrue((sc / "presets" / "winlator-egm.json").is_file())
+        sc_hooks = json.loads((sc / "hooks.json").read_text(encoding="utf-8"))["session-ctl"]
+        self.assertEqual(sorted(sc_hooks.keys()), ["PreInvocation", "PreToolUse", "Stop"])
+
+    def test_sync_one_copies_optional_bin_dir(self) -> None:
+        mod = _load_sync()
+        src = self.root / "src-plugin"
+        (src / ".claude-plugin").mkdir(parents=True)
+        (src / ".claude-plugin" / "plugin.json").write_text(
+            '{"name": "demo", "version": "0.1.0"}\n', encoding="utf-8"
+        )
+        (src / "bin").mkdir()
+        (src / "bin" / "tool").write_text("#!/bin/sh\n", encoding="utf-8")
+
+        target, parts = mod.sync_one(self.root, "demo", src, True, self.dest)
+        self.assertIn("bin", parts)
+        self.assertTrue((target / "bin" / "tool").is_file())
 
     def test_collision_check_fails_closed_before_writing(self) -> None:
         # Builtin plugin claims the same name "guards" under a different folder
@@ -128,7 +165,7 @@ class SyncAntigravityTest(unittest.TestCase):
             return
         done = self.run_sync("--include-personal")
         self.assertEqual(done.returncode, 0, done.stdout + "\n" + done.stderr)
-        self.assertIn("validated 16 plugins", done.stdout)
+        self.assertIn("validated 17 plugins", done.stdout)
 
 
 if __name__ == "__main__":
