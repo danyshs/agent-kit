@@ -1,0 +1,9 @@
+{
+  "name": "ux-loop",
+  "version": "0.1.0",
+  "description": "Closed-loop UI/UX engineering: ux-audit-loop runs persona, standards, and live visual stress-matrix passes; ux-prototype-arena compares throwaway variants before major redesigns.",
+  "author": {
+    "name": "danyshs"
+  },
+  "license": "Apache-2.0"
+}

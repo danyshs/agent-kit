@@ -1,6 +1,6 @@
-# Ship provenance: rules 10-13, 20
+# Ship provenance: rules 10-13, 20-21
 
-Load when shipping a CLI or daemon, when porting or upgrading code across versions or codebases, when making a platform or off-by-default claim, when a live proof needs re-proving after edits, or when the system under test assembles its runtime from shipped components.
+Load when shipping a CLI or daemon, signing off on visual UI changes, when porting or upgrading code across versions or codebases, when making a platform or off-by-default claim, when a live proof needs re-proving after edits, or when the system under test assembles its runtime from shipped components.
 
 ## 10. A live proof is bound to the code state it proved
 
@@ -40,3 +40,11 @@ Moving or adapting code across versions or codebases (patch ports, dependency up
 - **Re-derive preconditions in the target tree.** Every dereferenced handle, context, or lock gets a target-tree citation (where the target initializes it) or an explicit guard. Compiling against a new upstream header never proves an inherited precondition still holds.
 - **Path-matched execution before ship.** A hunk touching a specific runtime or driver path ships only after a live run executes that exact path; a structurally blind control (such as a software stub driver that never enters the hardware fast-path) proves nothing about it.
 - Incident: a clean-room graphics-driver port copied a context dereference with an uncited parity comment into a newer upstream release where that context became lazily initialized. Compiles and stub-driver controls passed while production crashed NULL on the first frame.
+
+## 21. Pixels beat exit codes for UI
+
+Passing unit tests, static linters, and computed contrast math never proves a rendered user interface is usable.
+
+- Inspect every rendered screenshot across the real stress matrix (primary viewport, compact/landscape, expanded/tablet, and `200%` text scaling) before calling UI work done.
+- Clear stale capture files (`rm -f`) before dumping UI trees or screenshots so prior runs cannot mask current failures.
+- Incident: a mobile UI pass cleared 17/17 unit tests, zero lint warnings, and 21/21 WCAG contrast checks while rendered captures still showed a raw decimal fallback in a dropdown, 200%-font cover-art text overlap, and a mid-word title wrap on a narrow grid column.

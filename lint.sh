@@ -135,8 +135,8 @@ EOF
 check "rules sync and caps" "${#rules[@]}" rules_sync
 
 # every shipped skill puts its description in the session catalog; cap both total and per-skill
-# baseline was 383 words across 8 skills (2026-12-20); raise only when adding an approved skill
-SKILL_DESC_WORDS_MAX=520
+# baseline was 516 words across 14 skills, raised to 575 for ux-loop (16 skills, 2026-12-25)
+SKILL_DESC_WORDS_MAX=575
 SKILL_DESC_PER_MAX=100
 SKILL_DESC_CHARS_MAX=708
 # shellcheck disable=SC2329  # called by name through check below

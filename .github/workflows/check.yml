@@ -45,6 +45,8 @@ jobs:
         run: python3 -I plugins/git-guards/tests/test_git_guard.py
       - name: Rhino-owl tests
         run: python3 -I plugins/rhino-owl/tests/test_rhino.py
+      - name: Ux-loop tests
+        run: python3 -I plugins/ux-loop/tests/test_ux_static_gate.py
       - name: Attention and Antigravity sync tests
         run: python3 -I personal/attention-levels/tests/test_attention.py && python3 -I scripts/test_sync_antigravity.py
       - name: Evals
@@ -81,6 +83,8 @@ jobs:
         run: python3 -I plugins/git-guards/tests/test_git_guard.py
       - name: Rhino-owl tests
         run: python3 -I plugins/rhino-owl/tests/test_rhino.py
+      - name: Ux-loop tests
+        run: python3 -I plugins/ux-loop/tests/test_ux_static_gate.py
       - name: Attention and Antigravity sync tests
         run: python3 -I personal/attention-levels/tests/test_attention.py && python3 -I scripts/test_sync_antigravity.py
       - name: Evals

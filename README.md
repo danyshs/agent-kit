@@ -8,7 +8,7 @@
 
 Claude Code tends to write code before checking assumptions, treat an exit code of 0 as proof a check passed, or implement unchallenged plans. agent-kit splits my setup into small plugins that add explicit checks.
 
-Three layers do the work. Hooks catch what a script can decide (budgets, unreviewed pushes). Thin rules (under 30 words each) name the one moment a skill should be opened. Skills hold the detail, loaded only when their condition applies. The always-on rules together cost 352 words of context (`lint.sh` fails past 400, and also caps shipped skill-catalog descriptions at 520 words; currently 516 across 14 skills), so installing everything is cheap.
+Three layers do the work. Hooks catch what a script can decide (budgets, unreviewed pushes). Thin rules (under 30 words each) name the one moment a skill should be opened. Skills hold the detail, loaded only when their condition applies. The always-on rules together cost 352 words of context (`lint.sh` fails past 400, and also caps shipped skill-catalog descriptions at 575 words across 16 skills), so installing everything is cheap.
 
 ## Status badges
 
@@ -82,10 +82,11 @@ Install each separately with `claude plugin install <name>@agent-kit`.
 | [`guards`](plugins/guards/README.md) | Hooks that refuse a sub-agent launch with no scope or output bound, over the budget you typed, past the active-launch cap, or above a model price ceiling; and stop a turn past its token cap. Includes the orchestration skill for the judgment calls the hooks can't make. | You pay per token, or Claude fans out agents too easily. | python3 | Experimental (hooks are deterministic and unit-tested) |
 | [`when-to-ask`](plugins/when-to-ask/README.md) | Claude does safe, undoable work without asking, and runs every check once before saying "done". | Claude asks you too much, or says "done" too early. | | Experimental |
 | [`egm-helper`](plugins/egm-helper/README.md) | Spots when a task needs a design doc before any code, then runs it through Google's EGM review: fresh reviewers who see only the doc. | Claude keeps building the wrong thing, or you want to sign off before it starts. | `egm` ([adding EGM](#adding-egm)) | Experimental |
-| [`debugging-discipline`](plugins/debugging-discipline/README.md) | Twenty debugging rules, each from a real mistake. The everyday seven load first when the skill opens; deep-repro and ship-provenance files open when their condition applies. | You debug with Claude at all. | | Experimental |
+| [`debugging-discipline`](plugins/debugging-discipline/README.md) | Twenty-one debugging rules, each from a real mistake. The everyday seven load first when the skill opens; deep-repro and ship-provenance files open when their condition applies. | You debug with Claude at all. | | Experimental |
 | [`git-guards`](plugins/git-guards/README.md) | Hooks that catch git pushes you didn't review and bare `gh pr` lookups in fork clones that silently resolve against the wrong repo. | You push branches from Claude Code, or contribute through forks. | python3 | Experimental (hooks are deterministic and unit-tested) |
 | [`diff-adversary`](plugins/diff-adversary/README.md) | Execution-proven diff checks: `blast-radius` proves the one safety fact beyond a diff by running real code; `interrogate` tests a committed diff and keeps only runnable repros. | You want runnable proof on a risky diff instead of speculative review prose. | | Experimental |
-| [`verify-harness`](plugins/verify-harness/README.md) | Generates and maintains a project-local `.claude/skills/verify-<app>/` harness with a feature map, doctor check, and durable proof artifacts. | Your repo has no scripted way to drive and prove real UI/CLI/service behavior. | | Experimental |
+| [`verify-harness`](plugins/verify-harness/README.md) | Generates and maintains a project-local `.claude/skills/verify-<app>/` harness with a feature map, doctor check, visual stress matrix, and durable proof artifacts. | Your repo has no scripted way to drive and prove real UI/CLI/service behavior. | | Experimental |
+| [`ux-loop`](plugins/ux-loop/README.md) | Closed-loop UI/UX engineering: `ux-audit-loop` alternates domain personas, platform standards, slop subtraction, and live visual stress-matrix passes with a deterministic contrast/lint/PNG gate; `ux-prototype-arena` compares throwaway variants before major redesigns. | You build or polish real UIs and want visual proof across breakpoints and 200% font scale. | python3 | Experimental |
 | [`kit-router`](plugins/kit-router/README.md) | One entry point for the kit: `/kit-router` maps an unstructured task to at most two installed skills and runs them; `kit-help` recommends skills and one prompt without executing. | You don't want to remember which installed skills fit a messy task. | | Experimental |
 
 </details>
@@ -167,6 +168,7 @@ Each plugin has a README with its parts, when each one runs, its settings and th
 [git-guards](plugins/git-guards/README.md) ·
 [diff-adversary](plugins/diff-adversary/README.md) ·
 [verify-harness](plugins/verify-harness/README.md) ·
+[ux-loop](plugins/ux-loop/README.md) ·
 [kit-router](plugins/kit-router/README.md) ·
 [rhino-owl](plugins/rhino-owl/README.md) ·
 [meaning-before-mechanism](plugins/meaning-before-mechanism/README.md)
@@ -190,5 +192,5 @@ A plugin is made of one or more of these parts. They differ in who runs them and
 
 - TigerStyle is by TigerBeetle (Apache-2.0); the original guide is included unchanged in `tiger-style`.
 - EGM (the Elephant-Goldfish Model) is by Google: https://github.com/google/elephant-goldfish-model
-- Several workflow concepts in `diff-adversary`, `verify-harness`, `kit-router`, `guards:orchestration`, `debugging-discipline`, `meaning-before-mechanism`, and `rhino-owl` were adapted in our own words from Lauren Tan's `pstack` (MIT): https://github.com/cursor/plugins/tree/main/pstack
+- Several workflow concepts in `diff-adversary`, `verify-harness`, `ux-loop`, `kit-router`, `guards:orchestration`, `debugging-discipline`, `meaning-before-mechanism`, and `rhino-owl` were adapted in our own words from Lauren Tan's `pstack` (MIT): https://github.com/cursor/plugins/tree/main/pstack
 - Everything else is Apache-2.0, see [LICENSE](LICENSE).

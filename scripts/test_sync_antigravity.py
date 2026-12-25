@@ -69,16 +69,18 @@ class SyncAntigravityTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
 
         synced_names = sorted(p.name for p in self.dest.iterdir() if p.is_dir())
-        self.assertEqual(len(synced_names), 17)  # 13 public (no starter) + 4 personal
+        self.assertEqual(len(synced_names), 18)  # 14 public (no starter) + 4 personal
         self.assertNotIn("starter", synced_names)
         for must_have in (
             "kit-router",
             "diff-adversary",
             "verify-harness",
+            "ux-loop",
             "attention-levels",
             "session-ctl",
         ):
             self.assertIn(must_have, synced_names)
+        self.assertTrue((self.dest / "ux-loop" / "scripts" / "ux_static_gate.py").is_file())
 
         # .in_use preserved; stale Claude files cleaned up
         self.assertTrue((self.dest / "guards" / ".in_use" / "marker").is_file())
@@ -165,7 +167,7 @@ class SyncAntigravityTest(unittest.TestCase):
             return
         done = self.run_sync("--include-personal")
         self.assertEqual(done.returncode, 0, done.stdout + "\n" + done.stderr)
-        self.assertIn("validated 17 plugins", done.stdout)
+        self.assertIn("validated 18 plugins", done.stdout)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 ---
 name: kit-router
-version: "1.0.0"
+version: "1.1.0"
 description: Route an unstructured task to at most two installed agent-kit skills and run them.
 disable-model-invocation: true
 ---
@@ -36,6 +36,8 @@ Column 2 lists exact skill directory names (`plugins/*/skills/<name>/`). Only ro
 | Patch or PR to a repo you do not own (upstream or fork) | `meaning-before-mechanism` | `blast-radius` (pre-PR) | `proceed` |
 | Build a repeatable end-to-end app test harness (none in `.claude/skills/verify-*/`) | `create-verification-skill` | — | **`confirm`** (scaffolds repo harness files and launches the app) |
 | Existing `.claude/skills/verify-*/` harness or feature map drifted | `maintain-verification-skill` | — | **`confirm`** (multi-agent audit and live app pass) |
+| Audit or polish an existing UI against personas, platform standards, and live visual stress tests | `ux-audit-loop` | `create-verification-skill` (if no `verify-*` skill exists) | `proceed` |
+| Major UI redesign or greenfield layout needing 2-3 rendered throwaway options before coding | `ux-prototype-arena` | `ux-audit-loop` (after user selects a base) | **`confirm`** (builds throwaway variants in scratch dir) |
 | Broad research, multi-file sweep, or considering a sub-agent fan-out | `orchestration` | — | `proceed` (defers fan-out caps and budget confirmation to `guards` / `orchestration`) |
 | Multi-session investigation or editing status, handoff, README, or `FACTS.md` | `single-evidence-ledger` | — | `proceed` |
 | Explicit request for TigerStyle or one of its named rules | `tiger-style` | — | `proceed` only when explicitly requested; never auto-load uninvited (at most append `optional: /tiger-style` on high-stakes code or pre-push review) |
@@ -51,6 +53,7 @@ Column 2 lists exact skill directory names (`plugins/*/skills/<name>/`). Only ro
 - **`rhino-owl` vs `orchestration`:** `rhino-owl` runs throwaway sandboxed prototypes for empirical unknowns; `orchestration` is the general ladder for deciding whether and how to delegate real work.
 - **`egm-helper` vs `antagonist-protagonist`:** `egm-helper` wraps Google's EGM design-doc workflow; `antagonist-protagonist` runs the adversarial pre-approval gate with or without EGM.
 - **`debugging-discipline` vs `single-evidence-ledger`:** `debugging-discipline` governs how you investigate and gate fixes; `single-evidence-ledger` governs where verified facts, hypotheses, and status claims live.
+- **`ux-audit-loop` vs `ux-prototype-arena` vs `rhino-owl`:** `ux-audit-loop` hardens an existing UI across personas, standards, and stress viewports; `ux-prototype-arena` compares rendered throwaway layouts before a major redesign; `rhino-owl` settles runtime/API unknowns into `FACTS.md`.
 
 ---
 

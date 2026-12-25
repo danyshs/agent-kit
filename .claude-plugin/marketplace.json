@@ -53,7 +53,7 @@
     {
       "name": "debugging-discipline",
       "source": "./plugins/debugging-discipline",
-      "description": "Twenty debugging rules, each with the incident behind it: seven always loaded, deep-reproduction and ship-provenance files loaded when their condition applies.",
+      "description": "Twenty-one debugging rules, each with the incident behind it: seven always loaded, deep-reproduction and ship-provenance files loaded when their condition applies.",
       "category": "power"
     },
     {
@@ -72,6 +72,12 @@
       "name": "verify-harness",
       "source": "./plugins/verify-harness",
       "description": "Generate and maintain project-local verification skills (.claude/skills/verify-<app>/) that drive the real app end to end with a feature map and durable evidence.",
+      "category": "power"
+    },
+    {
+      "name": "ux-loop",
+      "source": "./plugins/ux-loop",
+      "description": "Closed-loop UI/UX engineering: ux-audit-loop runs persona, standards, and live visual stress-matrix passes; ux-prototype-arena compares throwaway variants before major redesigns.",
       "category": "power"
     },
     {

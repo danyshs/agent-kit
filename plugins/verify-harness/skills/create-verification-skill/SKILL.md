@@ -1,6 +1,6 @@
 ---
 name: create-verification-skill
-version: "1.0.0"
+version: "1.1.0"
 description: Use to build a repeatable end-to-end app test harness (.claude/skills/verify-<app>/) that launches, drives, and proves real UI, CLI, or service behavior.
 ---
 
@@ -25,7 +25,7 @@ Include valid YAML frontmatter (`name: verify-<app>`, concise `description` nami
 - **Launch:** exact command reaching a *usable* state from an empty disposable data dir (including migrations/seeding; ready means usable, not merely port-open), plus teardown. For short-lived CLIs, build once and run each drive in its own isolated PTY/session.
 - **Doctor:** one read-only health check confirming the expected process, build/revision, owned port/data dir, and auth before driving.
 - **Drive:** concrete recipes using stable handles (ARIA roles/labels, data attributes, CLI flags, route paths) — never fragile pixel coordinates or tab counts.
-- **Evidence:** where proof artifacts land and proof standards: exercise real user paths (not test-only setters), capture both action and resulting state plus side effects (files/rows/messages), and observe what any dry-run/test mode actually skips rather than trusting its flag name.
+- **Evidence:** where proof artifacts land and proof standards: exercise real user paths (not test-only setters), capture both action and resulting state plus side effects (files/rows/messages), and observe what any dry-run/test mode actually skips rather than trusting its flag name. For visual UI apps, require a repeatable **Visual Stress Matrix** (default viewport, compact/landscape, expanded/tablet, `200%` text scaling, and empty/error states), delete stale temp dumps (`rm -f`) before every capture, and optionally emit visual runs to `ceo-office record-journey` when installed.
 - **Cleanup:** tear down only instances this run started (never `pkill` by generic process name). Proof artifacts MUST survive teardown at the named path.
 - **Helpers:** any shipped helper script must be executable with exact invocation documented in `SKILL.md`.
 

@@ -1,6 +1,6 @@
 ---
 name: debugging-discipline
-version: "1.2.0"
+version: "1.3.0"
 description: Debugging and verification discipline in three linked files. Read when fixing type/lint errors, writing checks or stop conditions, after repeated failed fixes, porting or upgrading code, or before shipping a CLI/daemon.
 ---
 
@@ -9,7 +9,7 @@ description: Debugging and verification discipline in three linked files. Read w
 Rules 1-7 below cover everyday fixes, types, checks, and stop guards. Load the linked reference file only when its condition applies:
 
 - **Bug survives 2+ fixes or 3+ rebuilds, hand-rolled probe/parser, visual capture, or binary interface:** read `references/deep-repro.md` (rules 8-9, 14-19).
-- **Shipping a CLI/daemon, porting or upgrading code, platform/off-by-default claim, live proof after edits, or unpacked runtime components:** read `references/ship-provenance.md` (rules 10-13, 20).
+- **Shipping a CLI/daemon, visual UI sign-off, porting or upgrading code, platform/off-by-default claim, live proof after edits, or unpacked runtime components:** read `references/ship-provenance.md` (rules 10-13, 20-21).
 
 ## 1. Read the dependency's own types before searching the web
 
